@@ -45,7 +45,7 @@ export function cleanStroke(s, frames, key){
   if (s.fill){ st.fill = true; if (pts.length < 3) return null; if (Array.isArray(s.holes)){ const hs = s.holes.slice(0, LIM.holes).map(cleanPts).filter(h => h && h.length >= 3); if (hs.length) st.holes = hs; } }
   if (Number.isInteger(s.f) && s.f >= 0 && s.f < frames) st.f = s.f;
   st.j = Number.isInteger(s.j) ? s.j : key;
-  if (!s.fill && Array.isArray(s.pw) && s.pw.length === pts.length && s.pw.every(v => typeof v === 'number' && Number.isFinite(v))) st.pw = s.pw.map(v => Math.round(Math.max(0.1, Math.min(2, v)) * 100) / 100);
+  if (!s.fill && !s.erase && Array.isArray(s.pw) && s.pw.length === pts.length && s.pw.every(v => typeof v === 'number' && Number.isFinite(v))) st.pw = s.pw.map(v => Math.round(Math.max(0.1, Math.min(2, v)) * 100) / 100);
   if (Array.isArray(s.sym)){ const ms = s.sym.slice(0, LIM.sym).filter(m => Array.isArray(m) && m.length === 6 && m.every(v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e6)).map(m => m.map(v => Math.round(v * 1e6) / 1e6)); if (ms.length) st.sym = ms; }
   if (Number.isInteger(s.g) && s.g > 0) st.g = s.g;
   if (Number.isInteger(s.k) && s.k > 0) st.k = s.k;

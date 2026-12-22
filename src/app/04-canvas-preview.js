@@ -159,11 +159,10 @@ function loop(t){
   requestAnimationFrame(loop);
 }
 function fitCanvas(){
-  const stage = cv.parentElement, mobile = window.innerWidth < 720;
-  // On phones the canvas takes the full width and up to ~70% of the screen height; the page scrolls for the controls.
-  // On wide screens the stage is the whole left column, so the canvas grows to fill it.
-  const maxW = mobile ? window.innerWidth - 12 : stage.clientWidth - 16;
-  const maxH = mobile ? window.innerHeight * 0.7 : stage.clientHeight - 16;
+  // The stage is a box of its own in both layouts (the left column on wide screens, everything above the toolbar
+  // on phones and tablets), so the canvas grows to fill it.
+  const stage = cv.parentElement, pad = document.body.classList.contains('mobile') ? 10 : 16;
+  const maxW = stage.clientWidth - pad, maxH = stage.clientHeight - pad;
   const sc = Math.max(0.2, Math.min(maxW / S.w, maxH / S.h, 4));
   const cssW = Math.floor(S.w * sc), cssH = Math.floor(S.h * sc);
   cv.style.width = cssW + 'px'; cv.style.height = cssH + 'px';

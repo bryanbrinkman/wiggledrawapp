@@ -134,3 +134,22 @@ export function framePaths(st, key, amp, seed, frames){
   for (let f = 0; f < frames; f++) out.push(framePath(st, key, amp, seed, f));
   return out;
 }
+
+// ----- pen pressure -----
+// Pressure (0 to 1) becomes a width multiplier through a curve the artist picks: soft reacts early, firm needs a
+// heavier hand. Light touches still leave a line (0.3×) and full pressure gives 1.7× the brush size.
+export const PRESSURE_CURVES = { soft: 0.55, linear: 1, firm: 1.9 };
+export const pressureWidth = (p, curve = 'linear') => Math.round((0.3 + 1.4 * Math.pow(Math.max(0, Math.min(1, p)), PRESSURE_CURVES[curve] || 1)) * 100) / 100;
+// Raw pressure readings jitter; a short moving average keeps the line's edge even without lagging behind the hand.
+export function smoothPressure(a){
+  const n = a.length, out = new Array(n);
+  for (let i = 0; i < n; i++){ let s = 0, w = 0; for (let k = -2; k <= 2; k++){ const j = i + k; if (j < 0 || j >= n) continue; const wt = 3 - Math.abs(k); s += a[j] * wt; w += wt; } out[i] = s / w; }
+  return out;
+}
+// Final per-point widths for storage: steps of 0.05. A stroke whose pressure hardly varied is stored as a plain
+// line at the matching size instead ({ size }), which is several times smaller in the export.
+export function tidyPressure(pw, size){
+  const q = pw.map(v => Math.round(Math.max(0.1, Math.min(2, v)) * 20) / 20), lo = Math.min(...q), hi = Math.max(...q);
+  if (hi - lo <= 0.15){ const mean = q.reduce((a, b) => a + b, 0) / q.length; return { size: Math.max(1, Math.round(size * mean * 2) / 2) }; }
+  return { pw: q };
+}

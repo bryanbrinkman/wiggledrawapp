@@ -72,6 +72,7 @@ window.addEventListener('keydown', e => {
   if (e.target && (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.target.type !== 'range' || e.target.isContentEditable)) return;   // typing: every key belongs to the field
   if (document.querySelector('.veil.open')) return;
   if (selectKey(e)){ e.preventDefault(); return; }
+  if (e.key === 'Escape' && panelOpen){ setPanel(null); return; }
   if (S.tool === 'move' && /^Arrow(Up|Down|Left|Right)$/.test(e.key)){
     e.preventDefault(); const n = e.shiftKey ? 10 : 1;
     moveLayer(e.key === 'ArrowLeft' ? -n : e.key === 'ArrowRight' ? n : 0, e.key === 'ArrowUp' ? -n : e.key === 'ArrowDown' ? n : 0);

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ChainPainter</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&display=swap" rel="stylesheet">
@@ -206,7 +206,7 @@ input[type=file]{display:none}
 .sec.collapsed .sec-t::before{transform:rotate(-90deg)}
 .sec.collapsed .sec-t .dim{display:inline}
 .sec.collapsed{border-bottom:1px solid rgba(255,255,255,.2)}
-.sec.collapsed + *{display:none !important}
+body:not(.mobile) .sec.collapsed + *{display:none !important}
 @media (prefers-reduced-motion:reduce){.sec-t::before{transition:none}}
 .frames{display:none;margin:0 8px 8px}
 body.anim .frames{display:flex}
@@ -282,6 +282,86 @@ button:disabled{opacity:.45;cursor:default;transform:none;box-shadow:var(--shado
 .pacts{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
 .pacts .ok{background:var(--accent);color:#fff;border-color:#8a2812}
 .pacts .danger{color:#b3261e}
+
+.penrow{display:flex;gap:8px;align-items:center;flex-basis:100%}
+.penrow[hidden]{display:none}
+.penrow select{font:inherit;font-size:13px;min-height:26px}
+.penrow .small[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:#8a2812}
+.dlg{max-height:calc(100dvh - 32px);overflow:auto}
+button,.tool,select,.sec-t,.mtab{touch-action:manipulation}
+
+/* ---------- phones and small tablets ----------
+   body.mobile (set by script from the screen size) turns the page into a fixed shell: the canvas takes all the room,
+   the tools sit in a bar at the bottom, and each sidebar section opens as a sheet from a row of tabs.
+   Nothing scrolls sideways, targets are at least 44 px, and the bars keep clear of the notch and home indicator. */
+.mtabs{display:none}
+body.mobile{height:100dvh;min-height:0;overflow:hidden;overscroll-behavior:none;
+  --tools-h:56px;--tabs-h:48px;--safe-b:env(safe-area-inset-bottom,0px);--safe-l:env(safe-area-inset-left,0px);--safe-r:env(safe-area-inset-right,0px);
+  --mbar:calc(var(--tools-h) + var(--tabs-h) + var(--safe-b))}
+body.mobile header{padding:calc(2px + env(safe-area-inset-top,0px)) calc(10px + var(--safe-r)) 0 calc(10px + var(--safe-l));align-items:center}
+body.mobile header .tipbtn,body.mobile header .by{min-height:44px;line-height:44px;display:inline-block}
+body.mobile main{flex:1 1 auto;min-height:0;padding:0 var(--safe-r) var(--mbar) var(--safe-l)}
+body.mobile .stage{flex:1 1 auto;min-height:0;padding:4px}
+body.mobile .side > .sec{display:none}
+body.mobile .side > .tools{position:fixed;left:0;right:0;top:auto;bottom:calc(var(--tabs-h) + var(--safe-b));height:var(--tools-h);margin:0;z-index:7;
+  flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding:5px calc(6px + var(--safe-r)) 5px calc(6px + var(--safe-l));border-left:0;border-right:0;border-bottom:0;box-shadow:none;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+body.mobile .side > .tools::-webkit-scrollbar,body.mobile .mtabs::-webkit-scrollbar,body.mobile .frames::-webkit-scrollbar,body.mobile .selbar::-webkit-scrollbar{display:none}
+body.mobile .tools .brk{display:none}
+body.mobile .tools > button{flex:none;min-width:44px;min-height:44px}
+body.mobile .mtabs{display:flex;position:fixed;left:0;right:0;bottom:0;height:calc(var(--tabs-h) + var(--safe-b));padding:0 var(--safe-r) var(--safe-b) var(--safe-l);background:var(--desk-deep);z-index:7;overflow-x:auto;scrollbar-width:none}
+.mtab{all:unset;box-sizing:border-box;flex:1 0 auto;min-width:52px;height:var(--tabs-h);display:flex;align-items:center;justify-content:center;padding:0 9px;color:#e3e5e8;font-size:13px;cursor:pointer;border-top:3px solid transparent;-webkit-tap-highlight-color:transparent}
+.mtab[aria-pressed="true"]{color:#fff;border-top-color:var(--accent);background:rgba(255,255,255,.1)}
+.mtab:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
+body.mobile .mpanel{display:none !important}
+body.mobile .mpanel.open{display:flex !important;position:fixed;left:0;right:0;bottom:var(--mbar);max-height:min(58dvh,440px);overflow:auto;-webkit-overflow-scrolling:touch;z-index:6;margin:0;
+  padding:10px calc(10px + var(--safe-r)) 10px calc(10px + var(--safe-l));border-left:0;border-right:0;border-bottom:0;box-shadow:0 -4px 0 rgba(0,0,0,.25);overscroll-behavior:contain}
+body.mobile .export.mpanel.open{background:var(--desk-deep);border-top:2px solid var(--chrome-edge)}
+body.mobile .pop{position:fixed;left:0;right:0;top:auto;bottom:var(--mbar);max-height:min(58dvh,440px);overflow:auto;z-index:8;border-left:0;border-right:0;box-shadow:0 -4px 0 rgba(0,0,0,.25);padding:10px calc(10px + var(--safe-r)) 10px calc(10px + var(--safe-l))}
+body.mobile .status{margin:0 4px 4px;padding:3px 6px;gap:8px;flex-wrap:nowrap;overflow:hidden;font-size:12px;min-height:28px}
+body.mobile .status .stat{display:none}
+body.mobile .status #fit{min-height:32px}
+body.mobile .frames{flex-wrap:nowrap;overflow-x:auto;margin:0 4px 4px;scrollbar-width:none}
+body.mobile .frames > *,body.mobile .frlist > *{flex:none}
+body.mobile .frlist{flex-wrap:nowrap}
+body.mobile .frames .spacer{display:none}
+body.mobile .side > .selbar{order:2;flex-direction:row;flex-wrap:nowrap;align-items:center;overflow-x:auto;margin:0 4px 4px;padding:4px;scrollbar-width:none}
+body.mobile .selbar .row,body.mobile .selbar > *{flex:none;flex-wrap:nowrap}
+body.mobile .sel-count{white-space:nowrap}
+body.mobile .intro{margin:0 4px 4px}
+body.mobile .toast{bottom:calc(var(--mbar) + 10px);max-width:calc(100vw - 24px)}
+body.mobile.view main{padding-bottom:var(--safe-b)} body.mobile.view .mtabs{display:none}
+/* touch targets */
+body.mobile button,body.mobile select,body.mobile .tool,body.mobile .small,body.mobile .layer,body.mobile input[type=text],body.mobile textarea{min-height:44px}
+body.mobile .small,body.mobile .icon{min-width:44px}
+body.mobile .swatch{width:44px;height:44px}
+body.mobile input[type=color]{width:44px;height:44px}
+body.mobile label.sl input[type=range]{height:44px;width:min(46vw,200px)}
+body.mobile input[type=text],body.mobile textarea,body.mobile select{font-size:16px}   /* below 16 px iOS zooms the page when a field is focused */
+body.mobile .symmode{min-height:64px}
+body.mobile .pacts .small{min-height:44px}
+body.mobile #sheetClose,body.mobile #symClose,body.mobile #introX{min-width:44px;min-height:44px}
+/* landscape phones: tools down the left edge, tabs down the right, sheets slide in beside the tabs */
+body.mobile.land{--tools-w:56px;--tabs-w:76px;--mbar:0px}
+body.mobile.land header{display:none}
+body.mobile.land main{padding:env(safe-area-inset-top,0px) calc(var(--tabs-w) + var(--safe-r)) var(--safe-b) calc(var(--tools-w) + var(--safe-l))}
+body.mobile.land .side > .tools{top:0;bottom:0;left:0;right:auto;width:calc(var(--tools-w) + var(--safe-l));height:auto;flex-direction:column;overflow-x:hidden;overflow-y:auto;
+  padding:6px 6px calc(6px + var(--safe-b)) calc(6px + var(--safe-l));border:0;border-right:2px solid var(--chrome-edge)}
+body.mobile.land .tools > button{width:44px;padding:0;font-size:12px;display:flex;align-items:center;justify-content:center}
+body.mobile.land .mtabs{top:0;bottom:0;left:auto;right:0;width:calc(var(--tabs-w) + var(--safe-r));height:auto;flex-direction:column;padding:0 var(--safe-r) var(--safe-b) 0;overflow-x:hidden;overflow-y:auto}
+body.mobile.land .mtab{flex:0 0 44px;width:100%;height:44px;border-top:0;border-left:3px solid transparent}
+body.mobile.land .mtab[aria-pressed="true"]{border-left-color:var(--accent)}
+body.mobile.land .mpanel.open,body.mobile.land .pop{left:auto;right:calc(var(--tabs-w) + var(--safe-r));top:0;bottom:0;width:min(330px,48vw);max-height:none;border:0;border-left:2px solid var(--chrome-edge);box-shadow:-4px 0 0 rgba(0,0,0,.25);padding:10px}
+body.mobile.land .toast{bottom:calc(10px + var(--safe-b))}
+body.mobile.land.view main{padding-left:var(--safe-l);padding-right:var(--safe-r)}
+body.mobile .secret{width:44px;min-width:44px}
+@media (max-width:459px){ body.mobile header .tipbtn span.mid{display:none} }
+/* Undo and Redo stay in reach at the end of the scrolling toolbar, as icons */
+body.mobile:not(.land) #undo,body.mobile:not(.land) #redo{position:sticky;z-index:1;font-size:0;width:44px;padding:0}
+body.mobile:not(.land) #undo{right:50px;box-shadow:-6px 0 0 var(--chrome),var(--shadow)} body.mobile:not(.land) #redo{right:0}
+body.mobile #undo::before,body.mobile #redo::before{font-size:22px;line-height:1}
+body.mobile #undo::before{content:"\21B6"} body.mobile #redo::before{content:"\21B7"}
+body.mobile.land #undo,body.mobile.land #redo{font-size:0}
+body.mobile #undo:disabled,body.mobile #redo:disabled{opacity:1;color:var(--chrome-edge)}
 </style>
 </head>
 <body>
@@ -395,6 +475,11 @@ button:disabled{opacity:.45;cursor:default;transform:none;box-shadow:var(--shado
   <input type="color" id="custom" value="#161616" title="Custom color">
   <span class="spacer"></span>
   <label class="sl" title="Brush size ( [ and ] )">Size <input type="range" id="size" min="1" max="40" value="6"><output id="sizeOut">6</output></label>
+  <div class="row penrow" id="penRow" hidden>
+    <label class="sl" title="How pen pressure changes the line width. Off draws an even line. Works with a stylus; the pencil tool only">Pressure
+      <select id="penPressure"><option value="off">Off</option><option value="soft">Soft</option><option value="linear">Linear</option><option value="firm">Firm</option></select></label>
+    <button class="small" id="penOnly" aria-pressed="false" title="Draw with the stylus only. A finger then pans and zooms and never leaves marks">Pen only</button>
+  </div>
 </div>
 
 <h2 class="sec" data-sec="layers"><button class="sec-t" aria-expanded="true">Layers <span class="dim">add · hide · opacity · glitch · frames</span></button></h2>
@@ -479,6 +564,15 @@ button:disabled{opacity:.45;cursor:default;transform:none;box-shadow:var(--shado
           </select>
 </div>
 </aside>
+<nav class="mtabs" id="mtabs" aria-label="Panels">
+  <button class="mtab" data-panel="color" aria-pressed="false">Brush</button>
+  <button class="mtab" data-panel="layers" aria-pressed="false">Layers</button>
+  <button class="mtab" data-panel="wiggle" aria-pressed="false">Wiggle</button>
+  <button class="mtab" data-panel="canvas" aria-pressed="false">Canvas</button>
+  <button class="mtab" data-panel="project" aria-pressed="false">Project</button>
+  <button class="mtab" data-panel="export" aria-pressed="false">Export</button>
+  <button class="mtab" data-panel="mint" aria-pressed="false">Mint</button>
+</nav>
 </main>
 <div class="toast" id="toast"></div>
 <div class="veil" id="tipVeil" role="dialog" aria-modal="true" aria-labelledby="tipTitle"><div class="dlg tip">
@@ -549,7 +643,7 @@ function cleanStroke(s, frames, key){
   if (s.fill){ st.fill = true; if (pts.length < 3) return null; if (Array.isArray(s.holes)){ const hs = s.holes.slice(0, LIM.holes).map(cleanPts).filter(h => h && h.length >= 3); if (hs.length) st.holes = hs; } }
   if (Number.isInteger(s.f) && s.f >= 0 && s.f < frames) st.f = s.f;
   st.j = Number.isInteger(s.j) ? s.j : key;
-  if (!s.fill && Array.isArray(s.pw) && s.pw.length === pts.length && s.pw.every(v => typeof v === 'number' && Number.isFinite(v))) st.pw = s.pw.map(v => Math.round(Math.max(0.1, Math.min(2, v)) * 100) / 100);
+  if (!s.fill && !s.erase && Array.isArray(s.pw) && s.pw.length === pts.length && s.pw.every(v => typeof v === 'number' && Number.isFinite(v))) st.pw = s.pw.map(v => Math.round(Math.max(0.1, Math.min(2, v)) * 100) / 100);
   if (Array.isArray(s.sym)){ const ms = s.sym.slice(0, LIM.sym).filter(m => Array.isArray(m) && m.length === 6 && m.every(v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e6)).map(m => m.map(v => Math.round(v * 1e6) / 1e6)); if (ms.length) st.sym = ms; }
   if (Number.isInteger(s.g) && s.g > 0) st.g = s.g;
   if (Number.isInteger(s.k) && s.k > 0) st.k = s.k;
@@ -1024,6 +1118,25 @@ function framePaths(st, key, amp, seed, frames){
   const out = [];
   for (let f = 0; f < frames; f++) out.push(framePath(st, key, amp, seed, f));
   return out;
+}
+
+// ----- pen pressure -----
+// Pressure (0 to 1) becomes a width multiplier through a curve the artist picks: soft reacts early, firm needs a
+// heavier hand. Light touches still leave a line (0.3×) and full pressure gives 1.7× the brush size.
+const PRESSURE_CURVES = { soft: 0.55, linear: 1, firm: 1.9 };
+const pressureWidth = (p, curve = 'linear') => Math.round((0.3 + 1.4 * Math.pow(Math.max(0, Math.min(1, p)), PRESSURE_CURVES[curve] || 1)) * 100) / 100;
+// Raw pressure readings jitter; a short moving average keeps the line's edge even without lagging behind the hand.
+function smoothPressure(a){
+  const n = a.length, out = new Array(n);
+  for (let i = 0; i < n; i++){ let s = 0, w = 0; for (let k = -2; k <= 2; k++){ const j = i + k; if (j < 0 || j >= n) continue; const wt = 3 - Math.abs(k); s += a[j] * wt; w += wt; } out[i] = s / w; }
+  return out;
+}
+// Final per-point widths for storage: steps of 0.05. A stroke whose pressure hardly varied is stored as a plain
+// line at the matching size instead ({ size }), which is several times smaller in the export.
+function tidyPressure(pw, size){
+  const q = pw.map(v => Math.round(Math.max(0.1, Math.min(2, v)) * 20) / 20), lo = Math.min(...q), hi = Math.max(...q);
+  if (hi - lo <= 0.15){ const mean = q.reduce((a, b) => a + b, 0) / q.length; return { size: Math.max(1, Math.round(size * mean * 2) / 2) }; }
+  return { pw: q };
 }
 // ── src/lib/optimize.js ──
 // Size optimisation: redraw freehand strokes and fills with fewer points (and, for wobble-only pieces, fewer
@@ -1755,11 +1868,10 @@ function loop(t){
   requestAnimationFrame(loop);
 }
 function fitCanvas(){
-  const stage = cv.parentElement, mobile = window.innerWidth < 720;
-  // On phones the canvas takes the full width and up to ~70% of the screen height; the page scrolls for the controls.
-  // On wide screens the stage is the whole left column, so the canvas grows to fill it.
-  const maxW = mobile ? window.innerWidth - 12 : stage.clientWidth - 16;
-  const maxH = mobile ? window.innerHeight * 0.7 : stage.clientHeight - 16;
+  // The stage is a box of its own in both layouts (the left column on wide screens, everything above the toolbar
+  // on phones and tablets), so the canvas grows to fill it.
+  const stage = cv.parentElement, pad = document.body.classList.contains('mobile') ? 10 : 16;
+  const maxW = stage.clientWidth - pad, maxH = stage.clientHeight - pad;
   const sc = Math.max(0.2, Math.min(maxW / S.w, maxH / S.h, 4));
   const cssW = Math.floor(S.w * sc), cssH = Math.floor(S.h * sc);
   cv.style.width = cssW + 'px'; cv.style.height = cssH + 'px';
@@ -1897,36 +2009,85 @@ function zoomAt(cx, cy, z){   // zoom while keeping the canvas point under clien
 let sharpT = 0;
 const sharpen = () => { clearTimeout(sharpT); sharpT = setTimeout(fitCanvas, 160); };   // once the gesture settles, re-render at the new zoom
 $('zoomReset').addEventListener('click', () => { view.z = 1; view.x = view.y = 0; fitCanvas(); });
-const touches = new Map(); let pinch = null;
-function abortStroke(){   // a second finger landed: whatever the first finger began was not a stroke
+// ----- touch and stylus -----
+// One finger draws; two fingers pan and pinch-zoom; a two-finger tap undoes and a three-finger tap redoes.
+// A stylus draws with pressure. While a stylus is in use, touches are taken for the resting hand and ignored,
+// and in "Pen only" mode a finger never draws at all: it pans instead.
+const INPUT = { penOnly: false, pressure: 'linear', lastPen: -1e9, penDown: false };
+try { const v = JSON.parse(localStorage.getItem('chainpainter:input') || 'null'); if (v){ INPUT.penOnly = !!v.penOnly; if (PRESSURE_CURVES[v.pressure] !== undefined || v.pressure === 'off') INPUT.pressure = v.pressure; } } catch { /* defaults */ }
+const saveInput = () => { try { localStorage.setItem('chainpainter:input', JSON.stringify({ penOnly: INPUT.penOnly, pressure: INPUT.pressure })); } catch { /* private mode */ } };
+function renderPen(){
+  const seen = (() => { try { return localStorage.getItem('chainpainter:pen') === '1'; } catch { return false; } })();
+  $('penRow').hidden = !(seen || matchMedia('(pointer:coarse)').matches || INPUT.penOnly);
+  $('penPressure').value = INPUT.pressure; $('penOnly').setAttribute('aria-pressed', String(INPUT.penOnly));
+}
+function notePen(){ if ($('penRow').hidden){ try { localStorage.setItem('chainpainter:pen', '1'); } catch { /* fine */ } renderPen(); } }
+$('penPressure').addEventListener('change', e => { INPUT.pressure = e.target.value; saveInput(); });
+$('penOnly').addEventListener('click', () => { INPUT.penOnly = !INPUT.penOnly; saveInput(); renderPen(); toast(INPUT.penOnly ? 'Pen only: fingers pan and zoom, the stylus draws' : 'Fingers draw again'); });
+renderPen();
+
+const touches = new Map(), ignored = new Set(); let pinch = null, pan = null, tapG = null;
+const TAP_MS = 350, TAP_SLOP = 12;
+function abortStroke(){   // a second finger or the stylus arrived: whatever the first contact began was not a stroke
   if (act){ const a = act; act = null; if (a.cancel) a.cancel(); }
   live = null; draw();
 }
-// Registered before the drawing handlers so a pinch can swallow its own events.
+// A touch that is really the side of the hand: the stylus is down or was a moment ago, or the contact is very large.
+const isPalm = e => INPUT.penDown || performance.now() - INPUT.lastPen < 700 || Math.max(e.width || 0, e.height || 0) > 90;
+// Registered before the drawing handlers so gestures can swallow their own events.
 cv.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'pen'){
+    INPUT.penDown = true; INPUT.lastPen = performance.now(); notePen();
+    if (act && act.touch) abortStroke();   // the hand landed first and started a mark: the stylus takes over
+    pinch = null; pan = null; tapG = null;
+    for (const id of touches.keys()) ignored.add(id); touches.clear();
+    return;
+  }
   if (e.pointerType !== 'touch') return;
+  if (isPalm(e)){ ignored.add(e.pointerId); e.preventDefault(); e.stopImmediatePropagation(); return; }
   touches.set(e.pointerId, [e.clientX, e.clientY]);
-  if (touches.size < 2) return;
+  if (touches.size === 1) tapG = { t0: performance.now(), max: 1, moved: false, starts: new Map() };
+  if (tapG){ tapG.starts.set(e.pointerId, [e.clientX, e.clientY]); tapG.max = Math.max(tapG.max, touches.size); }
+  if (touches.size < 2){
+    if (INPUT.penOnly && !viewing){ e.preventDefault(); e.stopImmediatePropagation(); pan = { id: e.pointerId, x: e.clientX, y: e.clientY, vx: view.x, vy: view.y }; }
+    return;
+  }
   e.preventDefault(); e.stopImmediatePropagation();
   if (touches.size > 2) return;
-  abortStroke();
+  abortStroke(); pan = null;
   const [a, b] = [...touches.values()], r = cv.getBoundingClientRect(), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
   pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, z: view.z, ox: r.left - view.x, oy: r.top - view.y, ux: (mx - r.left) / view.z, uy: (my - r.top) / view.z };
 });
 cv.addEventListener('pointermove', e => {
+  if (ignored.has(e.pointerId)){ e.stopImmediatePropagation(); return; }
   if (!touches.has(e.pointerId)) return;
   touches.set(e.pointerId, [e.clientX, e.clientY]);
+  if (tapG && !tapG.moved){ const s0 = tapG.starts.get(e.pointerId); if (s0 && Math.hypot(e.clientX - s0[0], e.clientY - s0[1]) > TAP_SLOP) tapG.moved = true; }
+  if (pan && pan.id === e.pointerId){ e.stopImmediatePropagation(); view.x = pan.vx + e.clientX - pan.x; view.y = pan.vy + e.clientY - pan.y; applyView(); return; }
   if (!pinch) return;
   e.stopImmediatePropagation();
+  if (tapG && !tapG.moved) return;   // still a possible tap: fingers resting on the glass must not nudge the zoom
   const [a, b] = [...touches.values()]; if (!b) return;
   const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
   view.z = Math.max(1, Math.min(ZOOM_MAX, pinch.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.d));
   view.x = mx - pinch.ox - pinch.ux * view.z; view.y = my - pinch.oy - pinch.uy * view.z; applyView();
 });
 const endTouch = e => {
-  if (!touches.delete(e.pointerId) || !pinch) return;
-  e.stopImmediatePropagation();
-  if (touches.size < 2){ pinch = null; sharpen(); }
+  if (e.pointerType === 'pen'){ INPUT.penDown = false; INPUT.lastPen = performance.now(); return; }
+  if (ignored.delete(e.pointerId)){ e.stopImmediatePropagation(); return; }
+  if (!touches.delete(e.pointerId)) return;
+  const wasPinch = !!pinch, wasPan = pan && pan.id === e.pointerId;
+  if (wasPinch || wasPan) e.stopImmediatePropagation();
+  if (wasPan) pan = null;
+  if (pinch && touches.size < 2){ pinch = null; sharpen(); }
+  if (touches.size === 0){
+    const g = tapG; tapG = null;
+    // All fingers up again quickly without having moved: a tap. Two fingers undo, three redo.
+    if (g && e.type === 'pointerup' && !g.moved && !viewing && performance.now() - g.t0 < TAP_MS && (g.max === 2 || g.max === 3)){
+      if (g.max === 2){ if (hist.canUndo){ undoDoc(); toast('Undo'); } else toast('Nothing to undo'); }
+      else if (hist.canRedo){ redoDoc(); toast('Redo'); } else toast('Nothing to redo');
+    }
+  }
 };
 cv.addEventListener('pointerup', endTouch); cv.addEventListener('pointercancel', endTouch);
 cv.parentElement.addEventListener('wheel', e => {
@@ -1949,28 +2110,44 @@ function pickAct(e, p){
   }
   if (budgetBytes() > LIMIT()){ flashCanvas(); toast(FULL_MSG); return null; }
   if (S.tool === 'fill') return e.pointerType === 'touch' ? { up: () => bucketAt(p) } : (bucketAt(p), null);   // on touch, wait for the lift so a pinch never fills
-  return drawAct(p);
+  return drawAct(p, e);
 }
 function moveLayerAct(start){
   const before = L => L.strokes, L = layer(), orig = before(L); let dx = 0, dy = 0;
   const to = p => { const nx = Math.round(p[0] - start[0]), ny = Math.round(p[1] - start[1]); if (nx === dx && ny === dy) return; L.strokes = orig; translateLayer(L, nx, ny, moveFrame()); dx = nx; dy = ny; requestDraw(); };
   return { move: (e, p) => to(p), up: (e, p) => { to(p); if (dx || dy) invalidate(); draw(); }, cancel: () => { L.strokes = orig; draw(); } };
 }
-function drawAct(start){
-  const tool = S.tool, raw = [start];
+// Width multiplier for a pen pressure reading (0 to 1), by the chosen curve.
+const pressureOf = e => (e.pressure > 0 && e.pressure <= 1) ? e.pressure : 0.5;
+function drawAct(start, e0){
+  const tool = S.tool, raw = [start], freehand = tool === 'pen' || tool === 'eraser';
+  // Pressure applies to the pencil, from a stylus (or anything that really reports pressure), when it is switched on.
+  const sensitive = tool === 'pen' && INPUT.pressure !== 'off' && e0.pointerType === 'pen', praw = sensitive ? [pressureOf(e0)] : null;
   const st = live = { color: S.color, size: S.size, pts: [start], closed: false, sharp: false, j: newSeed() };
   if (tool === 'eraser') st.erase = true;
   if (S.anim && !allFrames) st.f = S.cur;
   const mats = currentSym(); if (mats.length) st.sym = mats;   // mirrored copies show while drawing and are stored as one stroke
-  const apply = p => {
-    if (tool === 'pen' || tool === 'eraser'){ raw.push(p); st.pts = simplify(raw, SIMPLIFY_EPS); }
-    else { const s = shapePts(tool, start, p); st.pts = s.pts; st.closed = s.closed; st.sharp = !!s.sharp; }
+  const rebuild = () => {
+    if (!sensitive){ st.pts = simplify(raw, SIMPLIFY_EPS); return; }
+    const keep = simplifyIdx(raw, SIMPLIFY_EPS), sm = smoothPressure(praw);
+    st.pts = keep.map(i => raw[i]); st.pw = keep.map(i => pressureWidth(sm[i], INPUT.pressure));
+  };
+  const add = (ev, p) => {
+    if (!freehand){ const s = shapePts(tool, start, p); st.pts = s.pts; st.closed = s.closed; st.sharp = !!s.sharp; return; }
+    // Browsers batch fast movement into one event; the points in between make the line follow the hand.
+    const batch = ev.getCoalescedEvents ? ev.getCoalescedEvents() : [];
+    if (batch.length > 1) for (const c of batch){ raw.push(pos(c)); if (praw) praw.push(pressureOf(c)); }
+    else { raw.push(p); if (praw) praw.push(pressureOf(ev)); }
+    rebuild();
   };
   requestDraw();
   return {
-    move: (e, p) => { apply(p); requestDraw(); },   // repainted on the next display frame, not once per event
-    up: (e, p) => {
-      apply(p); st.pts = st.pts.map(([x, y]) => [Math.round(x), Math.round(y)]);
+    touch: e0.pointerType === 'touch',
+    move: (ev, p) => { add(ev, p); requestDraw(); },   // repainted on the next display frame, not once per event
+    up: (ev, p) => {
+      if (freehand){ raw.push(p); if (praw) praw.push(praw[praw.length - 1]); rebuild(); } else add(ev, p);
+      st.pts = st.pts.map(([x, y]) => [Math.round(x), Math.round(y)]);
+      if (st.pw){ const tidy = tidyPressure(st.pw, st.size); if (tidy.pw) st.pw = tidy.pw; else { delete st.pw; st.size = tidy.size; } }
       const L = layer(); L.strokes.push(st); live = null;
       if (budgetBytes() > LIMIT()){ L.strokes.pop(); flashCanvas(); toast('That stroke would go over 96 KB. ' + FULL_HINT); return; }
       invalidate(); draw();
@@ -1987,6 +2164,8 @@ cv.addEventListener('pointerdown', e => {
 cv.addEventListener('pointermove', e => { if (act && act.id === e.pointerId && act.move) act.move(e, pos(e)); });
 cv.addEventListener('pointerup', e => { if (!act || act.id !== e.pointerId) return; const a = act; act = null; if (a.up) a.up(e, pos(e)); });
 cv.addEventListener('pointercancel', e => { if (!act || act.id !== e.pointerId) return; const a = act; act = null; if (a.cancel) a.cancel(); });
+// If the window loses focus mid-gesture no up or cancel may ever arrive: drop whatever was in progress.
+window.addEventListener('blur', () => { if (act){ const a = act; act = null; if (a.cancel) a.cancel(); } touches.clear(); ignored.clear(); pinch = null; pan = null; tapG = null; INPUT.penDown = false; });
 // ---------- symmetry ----------
 // With a symmetry mode on, each stroke is stored once together with the placements of its copies (stroke.sym).
 // The copies appear while you draw, wobble as mirror images of the original, undo as one step, and are written to
@@ -2748,6 +2927,7 @@ window.addEventListener('keydown', e => {
   if (e.target && (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.target.type !== 'range' || e.target.isContentEditable)) return;   // typing: every key belongs to the field
   if (document.querySelector('.veil.open')) return;
   if (selectKey(e)){ e.preventDefault(); return; }
+  if (e.key === 'Escape' && panelOpen){ setPanel(null); return; }
   if (S.tool === 'move' && /^Arrow(Up|Down|Left|Right)$/.test(e.key)){
     e.preventDefault(); const n = e.shiftKey ? 10 : 1;
     moveLayer(e.key === 'ArrowLeft' ? -n : e.key === 'ArrowRight' ? n : 0, e.key === 'ArrowUp' ? -n : e.key === 'ArrowDown' ? n : 0);
@@ -3269,10 +3449,43 @@ const secSet = {};
 }
 function openSection(id){
   const h = document.querySelector('.sec[data-sec="' + id + '"]'); if (!h) return;
+  if (isMobileShell()){ if (panelOpen !== id) setPanel(id); return; }
   secSet[id](false, true);
   h.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   h.classList.add('flash'); setTimeout(() => h.classList.remove('flash'), 1200);
 }
+// ---------- phone and tablet shell ----------
+// On small screens the sidebar sections become sheets opened from a row of tabs, above a bottom toolbar (see the
+// "phones and small tablets" block in styles.css). The same markup serves both layouts.
+// The wide layout (canvas left, sidebar right) needs a landscape window at least 960 px wide. Everything else, phones
+// in either orientation, tablets held upright, a narrow desktop window, gets the shell.
+const mqWide = matchMedia('(min-width:960px) and (min-aspect-ratio:1/1)'), mqShort = matchMedia('(pointer:coarse) and (max-height:540px)');
+document.querySelectorAll('.sec[data-sec]').forEach(h => {   // tag every section's content with its tab
+  for (let n = h.nextElementSibling; n && !n.matches('.sec'); n = n.nextElementSibling){ n.classList.add('mpanel'); n.dataset.panel = h.dataset.sec; }
+});
+let panelOpen = null;
+function setPanel(id){
+  panelOpen = id && panelOpen !== id ? id : null;
+  document.querySelectorAll('.mpanel').forEach(p => p.classList.toggle('open', p.dataset.panel === panelOpen));
+  document.querySelectorAll('.mtab').forEach(t => t.setAttribute('aria-pressed', String(t.dataset.panel === panelOpen)));
+  if (panelOpen) openSymPop(false);
+}
+document.querySelectorAll('.mtab').forEach(t => t.addEventListener('click', () => setPanel(t.dataset.panel)));
+// Touching the canvas area puts the open sheet away; the touch still draws.
+cv.parentElement.addEventListener('pointerdown', () => { if (panelOpen) setPanel(null); }, true);
+function syncShell(){
+  const on = !mqWide.matches || mqShort.matches, land = on && window.innerWidth > window.innerHeight && window.innerHeight <= 540, b = document.body.classList;
+  if (on === b.contains('mobile') && land === b.contains('land')) return false;
+  b.toggle('mobile', on); b.toggle('land', land);
+  if (!on) setPanel(null);
+  return true;
+}
+syncShell();
+const reshell = () => { if (syncShell()) fitCanvas(); };
+window.addEventListener('resize', reshell);
+if (mqWide.addEventListener){ mqWide.addEventListener('change', reshell); mqShort.addEventListener('change', reshell); }
+if (window.visualViewport) window.visualViewport.addEventListener('resize', () => fitCanvas());   // browser bars sliding in and out
+const isMobileShell = () => document.body.classList.contains('mobile');
 // ---------- first-visit strip: Draw → Export → Mint ----------
 {
   const KEY = 'chainpainter:intro', intro = $('intro');

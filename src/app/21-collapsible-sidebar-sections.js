@@ -18,6 +18,7 @@ const secSet = {};
 }
 function openSection(id){
   const h = document.querySelector('.sec[data-sec="' + id + '"]'); if (!h) return;
+  if (isMobileShell()){ if (panelOpen !== id) setPanel(id); return; }
   secSet[id](false, true);
   h.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   h.classList.add('flash'); setTimeout(() => h.classList.remove('flash'), 1200);

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ChainPainter</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&display=swap" rel="stylesheet">
@@ -129,6 +129,11 @@ if (location.protocol === 'https:' && !/^(localhost|127\.0\.0\.1)$/.test(locatio
   <input type="color" id="custom" value="#161616" title="Custom color">
   <span class="spacer"></span>
   <label class="sl" title="Brush size ( [ and ] )">Size <input type="range" id="size" min="1" max="40" value="6"><output id="sizeOut">6</output></label>
+  <div class="row penrow" id="penRow" hidden>
+    <label class="sl" title="How pen pressure changes the line width. Off draws an even line. Works with a stylus; the pencil tool only">Pressure
+      <select id="penPressure"><option value="off">Off</option><option value="soft">Soft</option><option value="linear">Linear</option><option value="firm">Firm</option></select></label>
+    <button class="small" id="penOnly" aria-pressed="false" title="Draw with the stylus only. A finger then pans and zooms and never leaves marks">Pen only</button>
+  </div>
 </div>
 
 <h2 class="sec" data-sec="layers"><button class="sec-t" aria-expanded="true">Layers <span class="dim">add · hide · opacity · glitch · frames</span></button></h2>
@@ -213,6 +218,15 @@ if (location.protocol === 'https:' && !/^(localhost|127\.0\.0\.1)$/.test(locatio
           </select>
 </div>
 </aside>
+<nav class="mtabs" id="mtabs" aria-label="Panels">
+  <button class="mtab" data-panel="color" aria-pressed="false">Brush</button>
+  <button class="mtab" data-panel="layers" aria-pressed="false">Layers</button>
+  <button class="mtab" data-panel="wiggle" aria-pressed="false">Wiggle</button>
+  <button class="mtab" data-panel="canvas" aria-pressed="false">Canvas</button>
+  <button class="mtab" data-panel="project" aria-pressed="false">Project</button>
+  <button class="mtab" data-panel="export" aria-pressed="false">Export</button>
+  <button class="mtab" data-panel="mint" aria-pressed="false">Mint</button>
+</nav>
 </main>
 <div class="toast" id="toast"></div>
 <div class="veil" id="tipVeil" role="dialog" aria-modal="true" aria-labelledby="tipTitle"><div class="dlg tip">

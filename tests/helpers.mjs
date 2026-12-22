@@ -65,7 +65,7 @@ export const parity = page => page.evaluate(async () => {
   }
   return +best.toFixed(3);
 });
-export const pause = async page => { if (await page.evaluate(() => window.__cp.S.playing)) await page.click('#play'); await page.waitForTimeout(60); };
+export const pause = async page => { await page.evaluate(() => { if (window.__cp.S.playing) document.getElementById('play').click(); }); await page.waitForTimeout(60); };
 export const strokeCount = page => page.evaluate(() => window.ChainPainter.strokes());
 // Sets a range or colour input the way a person would: live "input" events, then "change" on release.
 export const setInput = (page, sel, value) => page.evaluate(([sel, value]) => { const i = document.querySelector(sel); i.value = value; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); }, [sel, value]);
