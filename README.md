@@ -1,58 +1,136 @@
 # ChainPainter
 
-A tiny browser paint app that draws **SVG that wobbles**. Every stroke is jittered across a few frames and exported as a self‑contained, SMIL‑animated SVG — no JavaScript in the output, so it's ready for on‑chain or anywhere plain SVG renders.
+A browser paint app that draws **SVG that wobbles**, and mints it fully on-chain. Every stroke is jittered across a few frames and exported as a self-contained, SMIL-animated SVG with no JavaScript in it. Minted pieces appear in a public [gallery](https://www.chainpainter.app/gallery).
 
-- Pencil, line, rectangle, ellipse, eraser, and fill‑bucket tools (fills become wobbling vector polygons under the strokes; tap a fill to recolour it)
-- Add your own colours to the palette with the **+** swatch (hold or right‑click one to remove it)
-- Move tool: drag the whole layer, or nudge it with the arrow keys (Shift = 10 px)
-- Layers (add, hide, reorder, rename, delete)
-- **Frame-by-frame** mode (like Procreate's animation assist): a frame strip under the canvas, strokes belong to the frame you draw them on, **All frames** for backgrounds and holds, onion skin, add / duplicate / delete frames, up to 12. Wiggle still applies on top.
-- **Swatch setups**: the save and folder icons under the palette store the colours you added with **+** as a named setup and load one back (kept in the browser; the folder dialog also resets to the default swatches)
-- **Opacity** slider per layer (in Layers), from 5% to 100%. The layer fades as one image, so overlapping strokes on it do not darken each other. In the SVG it is a single `opacity` attribute on the layer's group, about 20 bytes per frame
-- **Glitch** (in Layers) toggles a glitch effect on the selected layer: red and cyan colour‑split ghosts behind it and displaced slices on top, re‑rolled every frame. The preview, GIF, PNG and exported SVG all show the same thing. In the SVG it costs about 1.1 KB per glitched layer at three frames (two shared `feColorMatrix` filters, three `clipPath` bands, and a few `<use>` references per frame)
-- Adjustable wiggle amount, speed, and frame count; the amount can be set per layer with the **All layers / This layer** toggle
-- Undo / redo and keyboard shortcuts: `P L R O E G V` pick tools, `[ ]` brush size, `⌘/Ctrl+Z` undo, `⇧⌘/Ctrl+Z` redo, `Space` play/pause, `⌘/Ctrl+S` save, `F` full screen, `?` shows the list
-- Save / open projects as JSON, autosave to the browser
-- Collapsible sections (click a heading), each remembered in the browser. On wide screens **Project**, **Export & share** and **Mint onchain** start collapsed. On phones **Color & brush** sits right under the canvas, the Title and size panel follows it, and every section below starts collapsed
-- The **Title** is in the Project section; it names downloads, the share link and the minted artwork (the mint box's Artwork name is the same field)
-- Zoom the canvas with a two‑finger pinch, or Ctrl/⌘ + scroll (trackpad pinch) on desktop; scroll pans while zoomed and the percentage chip resets it. Drawing stays accurate at any zoom
-- On phones the tools and Undo/Redo stay pinned to the top while the page scrolls
-- A one‑time **Draw → Export → Mint** strip for first‑time visitors
-- Download or copy the finished SVG
-- **Copy link** makes a shareable URL that plays the animation; the whole project is compressed into the link itself, so nothing is uploaded and anyone can hit **Remix** to open it in the editor
-- **Mint onchain** from the page with [ABX by Art Blocks](https://docs.abx.io/) and a browser wallet: create a contract, then mint each drawing into it, image and metadata stored fully on-chain, with a live size meter that shows how many transactions the mint will take
+Live at <https://www.chainpainter.app/>.
 
-The whole app is a single file: [`index.html`](index.html). No build step, no dependencies (the mint module ships its own keccak‑256 and ABI encoder).
+## Features
 
-## Run it locally
+**Drawing**
+- Pencil, line, rectangle, ellipse, eraser and fill bucket. Fills become wobbling vector polygons under the strokes.
+- **Symmetry brush**: mirror (vertical, horizontal), four-way, diagonal, radial (2 to 16 arms) and kaleidoscope, with a movable centre and on-canvas guides. Works with every drawing tool.
+- **Select tool**: click, marquee or lasso; move, scale, rotate, flip; group and ungroup; bring forward and send backward; copy, cut, paste and duplicate; move to another layer; snapping.
+- Layers with hide, lock, reorder, rename, per-layer opacity, per-layer wiggle amount and a glitch effect.
+- **Frame-by-frame** mode with a frame strip, onion skin and strokes that can span all frames.
+- Palette with your own colours (the **+** swatch) and saved swatch setups.
+- Stylus pressure with three curves, palm rejection and a pen-only mode.
 
-Open `index.html` in a browser, or serve the folder:
+**Working**
+- One undo history for everything, with redo. Two-finger tap undoes, three-finger tap redoes.
+- Autosave to the browser (IndexedDB), a project list, recovery after a crash or a closed tab, and JSON project files.
+- A phone and tablet layout: the canvas fills the screen, tools sit in a bottom bar, and panels open from a tab strip.
+- A searchable list of every shortcut and gesture: press `?` or the **?** button.
+
+**Output**
+- **Preview & check** shows exactly what will be exported: size against the 4, 48 and 96 KB tiers, transactions and estimated cost to mint, warnings, and optional size optimisation with a side-by-side compare.
+- Download SVG, PNG (2048 px) or GIF. Copy the SVG. **Copy link** packs the whole project into a URL.
+- **Mint onchain** with [ABX by Art Blocks](https://docs.abx.io/) from a browser wallet.
+- **Gallery**: minted pieces are listed at `/gallery` after the server has checked the mint on-chain.
+
+## Layout of the repository
+
+| Path | What it is |
+|---|---|
+| `index.html` | The editor. One generated file, committed, served as is. Do not edit it by hand. |
+| `src/index.html`, `src/styles.css` | The editor's markup and styles. |
+| `src/lib/*.js` | Pure modules with no DOM: document model, paths, symmetry, selection geometry, history, storage, optimisation. Shared by the editor, the tests and the gallery server. |
+| `src/app/NN-*.js` | Editor fragments, joined in file-name order into one scope. |
+| `src/mint/mint.js` | The mint panel: wallet connection, ABX calls, gallery reporting. Ships its own keccak-256 and ABI encoder. |
+| `scripts/build.mjs` | Builds `index.html` from `src/`. |
+| `gallery/` | The gallery list page: `index.html`, `style.css`, `app.js`. |
+| `api/gallery.js`, `api/page.js` | The two Vercel functions: the gallery API, and the artwork pages plus sitemap. |
+| `api/_lib/` | Chain reading, the strict SVG reader, the datastore adapter and the gallery rules. |
+| `scripts/dev-server.mjs` | A local server that routes like Vercel does. |
+| `tests/` | Unit tests (Node) and browser tests (Playwright). |
+
+There are no runtime or build dependencies. Node 20 or newer is enough to build. The tests also need Playwright with Chromium, and lint needs ESLint.
+
+## Build, run, test
 
 ```sh
-npx serve .
+node scripts/build.mjs          # rebuild index.html after any change in src/
+node scripts/build.mjs --check  # fail if index.html is stale
+node scripts/dev-server.mjs     # editor at http://127.0.0.1:4173, gallery at /gallery, in-memory datastore
+npm test                        # build check, then every test
+npm run test:unit               # the tests that need no browser
+npm run lint
 ```
 
-## Analytics
+Opening `index.html` straight from disk also works for drawing and exporting. The gallery and remix links need the server.
 
-The page loads Vercel Web Analytics (`/_vercel/insights/script.js`) on the deployed site only. Turn it on under the project's **Analytics** tab in the Vercel dashboard; nothing else is needed and no npm package is involved.
+## Gallery
+
+The gallery lists artworks that were minted through this site, and nothing else. It is not a place to submit work.
+
+**How a piece gets in**
+
+1. In the mint review the artist sees that the piece will be listed, and can untick it. A second box, off by default, allows remixing and publishes the editable project.
+2. Before the first transaction the editor opens a session with the server: chain, contract, wallet and the SHA-256 of the SVG about to be minted.
+3. The moment the wallet returns a transaction hash, the editor reports it in a request that survives the tab closing.
+4. The server then reads the chain itself. It lists the piece only if all of this holds:
+   - the transaction succeeded and has the required confirmations (2 by default);
+   - it was sent by the session's wallet to the session's contract;
+   - its receipt holds the mint event for the token, to that wallet;
+   - `tokenURI` and the image inside it are data URIs, so the piece is fully on-chain;
+   - the image is in exactly the ChainPainter export format (a strict allowlist reader rebuilds it);
+   - its SHA-256 equals the hash given when the session opened.
+5. The record key is chain id, contract and token id, so a token can be listed once.
+
+Pending, failed or reverted transactions are never listed. Neither are tokens on other contracts, off-chain images, or anything a wallet submits without a session.
+
+**If the browser goes away.** Sessions wait on the server for four days. A daily cron job and, at most once a minute, ordinary gallery visits settle them: by transaction hash when one was reported, otherwise by scanning the contract's mint events from the block where the session opened. The editor also retries unfinished reports on the next visit.
+
+**Remix.** The artwork page shows **Remix** only if the artist allowed it and the server could re-export the shared project to the exact minted bytes. It opens as a new project and never replaces the visitor's work.
+
+**What "verified" means, and does not.** The checks prove that the wallet minted that exact image on that contract, that it is fully on-chain, and that it matches a session opened from this site before the mint. They cannot prove cryptographically that the drawing was made here: someone could reproduce the export format and the API calls. The page wording says what was checked and no more.
+
+**Earlier mints.** There is no automatic backfill, because origin cannot be established for tokens minted before sessions existed. An admin can backfill one contract at a time; those records are marked `format-matched` instead of session-verified.
+
+**Moderation.** Open `/gallery?admin` and paste the admin token. Hide, feature, remove, drop a preview picture or drop remix permission. None of it touches the token or its ownership.
+
+**Rendering safety.** Titles and descriptions from token metadata are only ever placed as text. The image served is the rebuilt copy from the strict reader, sent as `image/svg+xml` with a sandboxing Content-Security-Policy and shown through `<img>`, where SVG cannot run script. Gallery pages allow no inline script and no outside script.
+
+### Datastore and environment
+
+The gallery needs a Redis database reachable over HTTPS: Upstash Redis, which is also what Vercel's Marketplace "Upstash for Redis" integration creates. The minting flow and the artworks themselves do not depend on it.
+
+| Variable | Needed | Meaning |
+|---|---|---|
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | yes | Redis REST endpoint and token. `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are accepted too. The Vercel integration sets these. |
+| `GALLERY_ADMIN_TOKEN` | for moderation | At least 16 characters. Sent as a Bearer token by the admin panel. |
+| `CRON_SECRET` | recommended | Vercel sends it with the daily reconcile call, so nobody else can trigger it. |
+| `RPC_URL_1`, `RPC_URL_8453`, `RPC_URL_42161`, `RPC_URL_11155111`, `RPC_URL_84532` | recommended | Comma-separated HTTPS RPC URLs per chain id. Without them public endpoints are used, which are rate limited. |
+| `GALLERY_TESTNETS` | optional | `0` keeps Sepolia and Base Sepolia mints out of the gallery. Default: listed, marked as testnet. |
+| `GALLERY_CONFIRMATIONS` | optional | Confirmations required before listing. Default 2. |
+| `GALLERY_ORIGINS` | optional | Extra origins allowed to post, comma-separated. The site's own origin always is. |
+| `SITE_URL` | optional | Canonical origin for links and previews, for example `https://www.chainpainter.app`. |
+| `GALLERY_DEV_MEMORY` | local only | `1` uses an in-memory store. The dev server sets it. |
+
+Until the datastore variables exist, `/gallery` says the gallery is not open yet and minting works exactly as before, without the gallery lines in the review.
 
 ## Deploy to Vercel
 
-This is a static site, so Vercel needs no configuration beyond what's in `vercel.json`.
+The site is static files plus two functions. `vercel.json` holds the routes, the daily cron job and the security headers. There is no build step on Vercel: `index.html` is committed.
 
-**From the dashboard**
+1. Import the repository at <https://vercel.com/new>. Leave **Framework Preset** as *Other* and the build command and output directory empty.
+2. To open the gallery: in the project's **Storage** tab add **Upstash for Redis** and connect it to the project. Then add `GALLERY_ADMIN_TOKEN` and `CRON_SECRET` (and ideally the `RPC_URL_*` variables) under **Settings → Environment Variables**, and redeploy.
+3. Every push to the production branch deploys.
 
-1. Go to <https://vercel.com/new> and import this GitHub repository.
-2. Leave **Framework Preset** as *Other*. Leave the build command and output directory empty.
-3. Click **Deploy**. Every push to the default branch redeploys automatically.
+`.vercelignore` keeps `tests/` and `scripts/` out of the deployment.
 
-**From the CLI**
+## Security notes
 
-```sh
-npm i -g vercel
-vercel        # preview deployment
-vercel --prod # production deployment
-```
+- **Wallet.** The mint panel asks a wallet for accounts, the chain, gas estimates, receipts and `eth_sendTransaction`. It never asks for a signature, a token approval or a permission beyond accounts, and every transaction carries value 0. A test pins this list.
+- **Before signing.** The review shows the network and chain id, the full destination address with an explorer link, what the transaction does, the estimated fee and that there are no other costs.
+- **Contracts.** The ABX factory, chunk store and renderer addresses are constants in `src/mint/mint.js`. A test pins them and checks each against its EIP-55 checksum. No contract of this project's own is deployed.
+- **Untrusted input.** Project files, share links, remix sources and the clipboard all pass through one validator that rebuilds the document from numbers, colours and length-limited text. Text is only ever placed as text.
+- **Headers.** `nosniff`, a referrer policy and a permissions policy everywhere. The editor forbids plugins, base tags, form posts and outside framing. The gallery pages run under a strict Content-Security-Policy. The editor's own scripts are inline and are not restricted, so that wallets can inject their provider.
+- **API.** JSON only, same-origin posts, a 1.4 MB body cap, rate limits keyed on a hash of the caller's address, and an admin token compared in constant time.
+- **Dependencies.** None are installed or bundled. The pages load one outside resource, the Google Fonts stylesheet.
+
+## Analytics
+
+The page loads Vercel Web Analytics (`/_vercel/insights/script.js`) on the deployed site only. Turn it on under the project's **Analytics** tab in the Vercel dashboard.
 
 ## Sharing
 
@@ -63,7 +141,7 @@ vercel --prod # production deployment
 The **Mint onchain** section mints straight from the page with ABX (Art Blocks) and a browser wallet (MetaMask, Rabby, Coinbase Wallet, Brave, or a wallet's in‑app browser; any injected EIP‑1193 provider, discovered via EIP‑6963). Pick **Mainnet** or **Sepolia test** at the top (Ethereum by default; the hidden network setting also knows Base and Arbitrum, and Base pairs with Base Sepolia), connect, then:
 
 1. **Contract name → Create contract.** One transaction to ABX's canonical `SeriesImageFactory.deployDeterministic(params, salt)` deploys an empty Series contract (one contract, many artworks, room for 10,000; the cap can be lowered later with the `abx` tool, never raised). Defaults match the CLI: 5 % royalty with a 10 % cap, not burnable, plain ERC‑721, owner = payee = royalty receiver = your wallet; the symbol is derived from the name. Contracts you create are remembered in the browser per network and appear in a **Contract** dropdown; **Add a contract I deployed elsewhere** checks an address on‑chain (owner, name, symbol, size, minted count) and remembers it too.
-2. **Artwork name → Mint artwork.** A review appears first with a thumbnail, what will be stored, the network and an estimated fee (`eth_estimateGas` × `eth_gasPrice`); nothing is sent until **Confirm**. Changing the drawing or its details clears a pending review. Create contract has the same review step. Then one `multicall([setTokenField(id, image), setTokenField(id, name), …, mint(you)])` on the selected contract stores the SVG and metadata inline on‑chain and mints the next id to you, atomically. Only the contract owner can mint. The page reads the id back from the `Transfer` log and links the explorer and OpenSea. The artwork name is the project Title. **More options** holds the description, traits (stored as an OpenSea‑style `attributes` JSON array; plain numbers become numeric values) and an external link, each written as its own on‑chain field (`description`, `attributes`, `external_url`). Traits and link are remembered for the next mint.
+2. **Artwork name → Mint artwork.** A review appears first with a thumbnail, what will be stored, the full address each transaction goes to, the network and chain id, an estimated fee and a line stating that no payment, approval or signature is requested (`eth_estimateGas` × `eth_gasPrice`); nothing is sent until **Confirm**. Changing the drawing or its details clears a pending review. Create contract has the same review step. Then one `multicall([setTokenField(id, image), setTokenField(id, name), …, mint(you)])` on the selected contract stores the SVG and metadata inline on‑chain and mints the next id to you, atomically. Only the contract owner can mint. The page reads the id back from the `Transfer` log and links the explorer and OpenSea. The artwork name is the project Title. **More options** holds the description, traits (stored as an OpenSea‑style `attributes` JSON array; plain numbers become numeric values) and an external link, each written as its own on‑chain field (`description`, `attributes`, `external_url`). Traits and link are remembered for the next mint.
 
 **Size tiers.** Storing bytes directly in the contract costs roughly 700 gas per byte, and a single transaction may use at most 16,777,216 gas, so a large SVG cannot be stored inline in one transaction. The mint picks a path by the SVG's size, and the meter under the canvas shows the same three tiers:
 
@@ -77,7 +155,7 @@ Drawing stops at 96 KB; past that some providers can no longer read the token ba
 
 After storing, the page reads the image back through the chunk store and compares it to the drawing before minting, so `tokenURI` is still fully on-chain and exact. Stored images and stored chunks are remembered by content hash: if a step is cancelled or fails, pressing Mint artwork again carries on from what is already on-chain. The review lists the transactions to expect, the combined fee estimate and the wallet's balance. Gas limits are the estimate plus a quarter, capped at the per-transaction ceiling.
 
-**Wallet and gallery.** A connected wallet is remembered (only the fact and the wallet's id, in localStorage) and reconnects silently on the next visit with `eth_accounts`, which never prompts; **disconnect** forgets it. Under the Contract dropdown the page shows what is already in the selected contract, newest first, read from the chain with `tokenURI` (up to 12, each linking to the explorer).
+**Wallet and minted pieces.** A connected wallet is remembered (only the fact and the wallet's id, in localStorage) and reconnects silently on the next visit with `eth_accounts`, which never prompts; **disconnect** forgets it. Under the Contract dropdown the page shows what is already in the selected contract, newest first, read from the chain with `tokenURI` (up to 12, each linking to the explorer).
 
 The canonical ABX metadata renderer answers `tokenURI`, so marketplaces read everything from the chain. ABX is prerelease: rehearse on Sepolia first. Not included: WalletConnect QR pairing (needs Reown's hosted SDK and a project id).
 
