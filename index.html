@@ -3661,6 +3661,7 @@ const mqWide = matchMedia('(min-width:960px) and (min-aspect-ratio:1/1)'), mqSho
 document.querySelectorAll('.sec[data-sec]').forEach(h => {   // tag every section's content with its tab
   for (let n = h.nextElementSibling; n && !n.matches('.sec'); n = n.nextElementSibling){ n.classList.add('mpanel'); n.dataset.panel = h.dataset.sec; }
 });
+const symHome = $('symPop').parentNode;
 let panelOpen = null;
 function setPanel(id){
   panelOpen = id && panelOpen !== id ? id : null;
@@ -3675,6 +3676,10 @@ function syncShell(){
   const on = !mqWide.matches || mqShort.matches, land = on && window.innerWidth > window.innerHeight && window.innerHeight <= 540, b = document.body.classList;
   if (on === b.contains('mobile') && land === b.contains('land')) return false;
   b.toggle('mobile', on); b.toggle('land', land);
+  // WebKit, which every browser on iPhone and iPad uses, clips a fixed-position element to a scrolling ancestor, and
+  // the shell's toolbar scrolls. So in the shell the symmetry panel sits directly in <body>, where nothing can clip it.
+  // On the wide layout it goes back under the toolbar.
+  const pop = $('symPop'), home = on ? document.body : symHome; if (pop.parentNode !== home) home.appendChild(pop);
   if (!on) setPanel(null);
   return true;
 }

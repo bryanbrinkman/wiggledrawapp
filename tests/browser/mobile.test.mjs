@@ -188,3 +188,39 @@ test('touch: selection handles are easy to grab with a finger', async () => {
     assert.deepEqual(page.errors, []);
   } finally { await page.closeAll(); }
 });
+
+// WebKit, the engine of every browser on iPhone and iPad, clips a fixed-position element to a scrolling or clipping
+// ancestor. Chromium does not, so a panel can look fine here and be invisible there. This checks the structure instead.
+test('no fixed panel sits inside a scrolling container, in any layout; the symmetry panel opens and mirrors on each', async () => {
+  const trapped = () => { const bad = [];
+    for (const e of document.querySelectorAll('body *')){ if (getComputedStyle(e).position !== 'fixed') continue;
+      for (let p = e.parentElement; p && p !== document.body; p = p.parentElement){ const s = getComputedStyle(p); if (s.display === 'contents') continue;
+        if (s.overflowX !== 'visible' || s.overflowY !== 'visible' || s.transform !== 'none' || s.filter !== 'none' || s.contain !== 'none'){ bad.push((e.id || e.className) + ' inside ' + (p.id || p.className)); break; } } }
+    return bad; };
+  for (const [name, dev] of [['phone', PHONE], ['phone on its side', LAND], ['tablet', TABLET]]){
+    const page = await openApp(dev);
+    try {
+      assert.deepEqual(await page.evaluate(trapped), [], name);
+      assert.equal(await page.evaluate(() => document.getElementById('symPop').parentNode === document.body), true, name + ': the symmetry panel is a child of the page body');
+      await page.click('#symBtn'); await page.waitForSelector('#symPop:not([hidden])');
+      const box = await page.locator('#symPop').boundingBox(), vp = page.viewportSize();
+      assert.ok(box.width > 200 && box.height > 150 && box.x >= 0 && box.y >= 0 && box.x + box.width <= vp.width + 1 && box.y + box.height <= vp.height + 1, name + ': panel on screen ' + JSON.stringify(box));
+      assert.deepEqual(await page.evaluate(trapped), [], name + ', panel open');
+      await page.click('.symmode[data-mode=h]'); assert.equal(await page.getAttribute('#symBtn', 'aria-pressed'), 'true');
+      await swipe(page, [[100, 150], [130, 220], [160, 300]]);   // the first touch on the canvas closes the panel and still draws
+      assert.equal(await page.evaluate(() => document.getElementById('symPop').hidden), true); assert.equal(await strokeCount(page), 1);
+      assert.deepEqual(await page.evaluate(() => window.__cp.S.layers[0].strokes[0].sym), [[-1, 0, 0, 1, 512, 0]], name + ': the stroke carries its mirror image');
+      assert.deepEqual(page.errors, []);
+    } finally { await page.close(); }
+  }
+  // on the wide layout the panel goes back under the toolbar, and returns to the body when the window narrows
+  const wide = await openApp({ viewport: { width: 1280, height: 800 } });
+  try {
+    assert.equal(await wide.evaluate(() => document.getElementById('symPop').parentNode.classList.contains('tools')), true); assert.deepEqual(await wide.evaluate(trapped), []);
+    await wide.setViewportSize({ width: 600, height: 800 }); await wide.waitForFunction(() => document.body.classList.contains('mobile'));
+    assert.equal(await wide.evaluate(() => document.getElementById('symPop').parentNode === document.body), true); assert.deepEqual(await wide.evaluate(trapped), []);
+    await wide.setViewportSize({ width: 1280, height: 800 }); await wide.waitForFunction(() => !document.body.classList.contains('mobile'));
+    assert.equal(await wide.evaluate(() => document.getElementById('symPop').parentNode.classList.contains('tools')), true);
+    await wide.click('#symBtn'); await wide.waitForSelector('#symPop:not([hidden])'); const b = await wide.locator('#symPop').boundingBox(); assert.ok(b.width > 200 && b.y > 0 && b.y + b.height <= 800, 'and still opens under the toolbar');
+  } finally { await wide.close(); }
+});
