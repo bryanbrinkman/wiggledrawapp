@@ -2,7 +2,7 @@
 function setTool(t){
   const b = document.querySelector('.tool[data-tool="' + t + '"]'); if (!b) return;
   document.querySelectorAll('.tool[data-tool]').forEach(x => x.setAttribute('aria-pressed', 'false'));
-  b.setAttribute('aria-pressed', 'true'); S.tool = t; cv.dataset.tool = t; requestDraw();
+  b.setAttribute('aria-pressed', 'true'); S.tool = t; cv.dataset.tool = t; cv.style.cursor = ''; renderSel(); requestDraw();
 }
 document.querySelectorAll('.tool[data-tool]').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool)));
 const pal = $('palette');

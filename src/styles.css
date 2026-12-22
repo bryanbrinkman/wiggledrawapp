@@ -82,7 +82,7 @@ button:focus-visible,.tool:focus-visible,input:focus-visible{outline:3px solid v
 .tools .brk{flex-basis:100%;height:0;margin-bottom:-6px}
 main{flex:1;display:flex;flex-direction:column;min-height:0}
 .work,.side{display:contents}
-.side > *{order:3} .side > .tools,.side > .sec-tools{order:0} .stage{order:1} .side > .sec-color{order:1} .status{order:2} .viewbar{order:2}
+.side > *{order:3} .side > .tools,.side > .sec-tools,.side > .selbar{order:0} .stage{order:1} .side > .sec-color{order:1} .status{order:2} .viewbar{order:2}
 .stage{flex:1;display:flex;align-items:center;justify-content:center;padding:8px;min-height:0;position:relative;overflow:hidden}
 .zoomchip{position:absolute;top:12px;right:12px;z-index:4}
 .zoomchip[hidden],.intro[hidden]{display:none}
@@ -128,6 +128,7 @@ main{flex:1;display:flex;flex-direction:column;min-height:0}
 }
 canvas#c{background:var(--paper);touch-action:none;transform-origin:0 0;max-width:100%;max-height:100%;border:2px solid var(--chrome-edge);box-shadow:4px 4px 0 var(--desk-deep);image-rendering:auto;cursor:crosshair}
 canvas#c[data-tool="move"]{cursor:move}
+canvas#c[data-tool="select"]{cursor:default}
 canvas#c[data-tool="fill"]{cursor:cell}
 canvas#c.over{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent),4px 4px 0 var(--desk-deep);cursor:not-allowed}
 .palette{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
@@ -228,3 +229,14 @@ button:disabled{opacity:.45;cursor:default;transform:none;box-shadow:var(--shado
 .dlg .btns{display:flex;gap:6px;justify-content:flex-end}
 .dlg .ok{background:var(--accent);color:#fff;border-color:#8a2812}
 @media (min-width:720px){ label.sl input[type=range]{width:130px} }
+
+/* Selection options: shown under the toolbar while the Select tool is in hand. */
+.selbar{flex-direction:column;align-items:stretch;gap:6px}
+.selbar[hidden]{display:none}
+.selbar .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.selbar .small[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:#8a2812}
+.selbar .ico{font-size:16px;padding:2px 8px}
+.selbar select{font:inherit;font-size:13px;min-height:26px;max-width:130px}
+.sel-count{font-size:12px;color:var(--muted)}
+.selbar [hidden],label.sl[hidden]{display:none}
+.tools .tool,.tools .tbtn{padding:4px 8px}

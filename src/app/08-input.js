@@ -62,8 +62,10 @@ cv.parentElement.addEventListener('wheel', e => {
 let act = null;
 function pickAct(e, p){
   const knob = symKnobAct(e, p); if (knob) return knob;
+  if (S.tool === 'select') return selectAct(e, p);
   const L = layer();
   if (!L.visible){ toast('This layer is hidden'); return null; }
+  if (L.locked){ toast('This layer is locked'); return null; }
   if (S.tool === 'move'){
     if (!L.strokes.length){ toast('Nothing on this layer to move'); return null; }
     return moveLayerAct(p);

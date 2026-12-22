@@ -16,15 +16,15 @@ test('every kind of change is one undo step and redo replays it exactly', async 
     const steps = [];   // [label, action]
     const add = (label, fn) => steps.push([label, fn]);
     add('pen stroke', () => stroke(page, [[100, 100], [200, 180], [300, 120]]));
-    add('rectangle', async () => { await page.click('[data-tool=rect]'); await stroke(page, [[80, 220], [240, 360]]); });
-    add('second stroke that crosses it', async () => { await page.click('[data-tool=pen]'); await stroke(page, [[160, 200], [160, 400]]); });
-    add('fill bucket', async () => { await page.click('[data-tool=fill]'); await page.click('#palette .swatch[data-color="#ff2a2a"]'); await stroke(page, [[110, 300], [110, 300]]); });
+    add('rectangle', async () => { await page.click('.tool[data-tool=rect]'); await stroke(page, [[80, 220], [240, 360]]); });
+    add('second stroke that crosses it', async () => { await page.click('.tool[data-tool=pen]'); await stroke(page, [[160, 200], [160, 400]]); });
+    add('fill bucket', async () => { await page.click('.tool[data-tool=fill]'); await page.click('#palette .swatch[data-color="#ff2a2a"]'); await stroke(page, [[110, 300], [110, 300]]); });
     add('recolour that fill', async () => { await page.click('#palette .swatch[data-color="#1f6bff"]'); await stroke(page, [[110, 300], [110, 300]]); });
-    add('eraser', async () => { await page.click('[data-tool=eraser]'); await stroke(page, [[90, 110], [320, 130]]); });
-    add('move layer by drag', async () => { await page.click('[data-tool=move]'); await stroke(page, [[200, 200], [240, 230]]); });
+    add('eraser', async () => { await page.click('.tool[data-tool=eraser]'); await stroke(page, [[90, 110], [320, 130]]); });
+    add('move layer by drag', async () => { await page.click('.tool[data-tool=move]'); await stroke(page, [[200, 200], [240, 230]]); });
     add('nudge with arrow keys (three presses, one step)', async () => { for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight'); await page.waitForTimeout(900); });
     add('add layer', () => page.click('#addLayer'));
-    add('stroke on the new layer', async () => { await page.click('[data-tool=pen]'); await stroke(page, [[300, 300], [420, 420]]); });
+    add('stroke on the new layer', async () => { await page.click('.tool[data-tool=pen]'); await stroke(page, [[300, 300], [420, 420]]); });
     add('layer opacity', () => setInput(page, '#layerOpacity', '40'));
     add('glitch on', () => page.click('#glitchLayer'));
     add('reorder layers', () => page.click('#layerDown'));

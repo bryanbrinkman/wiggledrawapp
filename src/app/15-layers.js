@@ -10,6 +10,7 @@ function renderLayers(){
     b.innerHTML = `<span class="eye">${L.visible ? '●' : '○'}</span><span></span>`;
     b.lastChild.textContent = L.name;
     if (layerAlpha(L) < 1){ const w = document.createElement('span'); w.className = 'wig'; w.textContent = Math.round(layerAlpha(L) * 100) + '%'; w.title = 'This layer is ' + w.textContent + ' opaque'; b.appendChild(w); }
+    if (L.locked){ const w = document.createElement('span'); w.className = 'wig'; w.textContent = 'locked'; w.title = 'This layer is locked: it cannot be drawn on, selected or changed'; b.appendChild(w); }
     if (L.glitch){ const w = document.createElement('span'); w.className = 'wig'; w.textContent = 'glitch'; w.title = 'This layer is glitched'; b.appendChild(w); }
     if (typeof L.amp === 'number'){ const w = document.createElement('span'); w.className = 'wig'; w.textContent = '~' + L.amp; w.title = 'This layer wiggles ' + L.amp + ' (others ' + S.amp + ')'; b.appendChild(w); }
     b.addEventListener('click', () => { S.active = i; renderLayers(); syncAmpSlider(); });
@@ -19,7 +20,9 @@ function renderLayers(){
   }
   $('toggleLayer').textContent = layer().visible ? 'Hide' : 'Show'; $('glitchLayer').setAttribute('aria-pressed', String(!!layer().glitch));
   { const op = Math.round(layerAlpha(layer()) * 100); $('layerOpacity').value = op; $('layerOpacityOut').value = op + '%'; }
-  $('delLayer').disabled = S.layers.length < 2;
+  $('lockLayer').setAttribute('aria-pressed', String(!!layer().locked)); $('lockLayer').textContent = layer().locked ? 'Unlock' : 'Lock';
+  $('delLayer').disabled = S.layers.length < 2 || !!layer().locked; $('clear').disabled = !!layer().locked;
+  renderSel();
   $('layerUp').disabled = S.active >= S.layers.length - 1;
   $('layerDown').disabled = S.active <= 0;
 }
@@ -27,6 +30,7 @@ $('addLayer').addEventListener('click', () => {
   S.layers.splice(S.active + 1, 0, newLayer('Layer ' + (S.layers.length + 1))); S.active++; renderLayers(); invalidate(); draw();
 });
 $('toggleLayer').addEventListener('click', () => { layer().visible = !layer().visible; renderLayers(); invalidate(); draw(); });
+$('lockLayer').addEventListener('click', () => { const L = layer(); if (L.locked) delete L.locked; else L.locked = true; renderLayers(); invalidate(); draw(); toast(L.locked ? 'Layer locked' : 'Layer unlocked'); });
 // Opacity: live while dragging, committed (saved, size re-checked) on release.
 $('layerOpacity').addEventListener('input', e => { const v = +e.target.value, L = layer(); if (v >= 100) delete L.opacity; else L.opacity = v / 100; $('layerOpacityOut').value = v + '%'; touch(); draw(); });
 $('layerOpacity').addEventListener('change', () => {

@@ -32,15 +32,20 @@ function freezeDoc(){
 // invalidate(), which records a state; a drag or a slider counts once, when it ends.
 const hist = new History(200);
 let lastMerge = null;
+// What the Select tool has selected (the tool itself is further down). Each history state remembers the selection
+// that went with it, so undoing a move leaves the moved strokes selected where they were.
+const SEL = { set: new Set(), lasso: false, across: false, snap: true, scope: 'frame' };
+const selAt = new WeakMap();
+const rememberSel = () => { const top = hist.stack[hist.i]; if (top) selAt.set(top, new Set(SEL.set)); };
 function commit(merge){
   if (FREEZE) freezeDoc();
   const now = Date.now();
   // A run of small steps of the same kind (arrow-key nudges) within a moment of each other is one undo step.
   if (merge && lastMerge && lastMerge.tag === merge && now - lastMerge.at < 800) hist.amend(S); else hist.commit(S);
   lastMerge = merge ? { tag: merge, at: now } : null;
-  syncHistoryButtons();
+  rememberSel(); syncHistoryButtons();
 }
-function resetHistory(){ if (FREEZE) freezeDoc(); hist.reset(S); lastMerge = null; syncHistoryButtons(); }
+function resetHistory(){ if (FREEZE) freezeDoc(); SEL.set = new Set(); hist.reset(S); lastMerge = null; syncHistoryButtons(); }
 function syncHistoryButtons(){ $('undo').disabled = !hist.canUndo; $('redo').disabled = !hist.canRedo; }
 // A finished, undoable change to the document.
 function invalidate(merge){ touch(); commit(merge); updateStat(); autosave(); }
@@ -50,10 +55,9 @@ function stepHistory(snap){
   if (!snap) return;
   const resized = snap.w !== S.w || snap.h !== S.h;
   restoreState(S, snap); lastMerge = null;
-  clearSelection(true);
+  SEL.set = new Set(selAt.get(snap) || []);
   syncControls(resized); refresh(); syncHistoryButtons(); draw();
 }
-let clearSelection = () => {};   // replaced by the selection tool once it is set up
 const undoDoc = () => stepHistory(hist.undo());
 const redoDoc = () => stepHistory(hist.redo());
 
@@ -67,6 +71,7 @@ function translateLayer(L, dx, dy, f){
 function moveLayer(dx, dy){
   const L = layer();
   if (!L.visible){ toast('This layer is hidden'); return; }
+  if (L.locked){ toast('This layer is locked'); return; }
   if (!L.strokes.length){ toast('Nothing on this layer to move'); return; }
   translateLayer(L, dx, dy, moveFrame()); invalidate('nudge'); draw();
 }

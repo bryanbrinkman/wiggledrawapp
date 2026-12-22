@@ -24,7 +24,8 @@ function addFrame(dup){
   if (S.frames >= 12){ toast('12 frames is the most this export format handles well'); return; }
   const src = S.cur, dst = S.cur + 1;
   shiftFrames(dst, 1);
-  if (dup) S.layers.forEach(L => { const out = []; for (const st of L.strokes){ out.push(st); if (st.f === src) out.push({ ...st, f: dst }); } L.strokes = out; });
+  // A duplicated stroke and its source share a link id, so the Select tool can change "the same element" on every frame at once.
+  if (dup){ let k = maxId(S.layers, 'k'); S.layers.forEach(L => { const out = []; for (const st of L.strokes){ if (st.f !== src){ out.push(st); continue; } const a = st.k ? st : { ...st, k: ++k }; out.push(a, { ...a, f: dst }); } L.strokes = out; }); }
   setFrameCount(S.frames + 1); S.cur = dst; frame = S.cur; renderFrames(); invalidate(); draw();
   toast(dup ? 'Frame duplicated' : 'Frame added');
 }
@@ -54,18 +55,21 @@ $('dims').addEventListener('change', async e => {
 });
 $('undo').addEventListener('click', undoDoc);
 $('redo').addEventListener('click', redoDoc);
-$('clear').addEventListener('click', async () => { const L = layer(); if (!L.strokes.length || await ask('Clear layer "' + L.name + '"?')) { L.strokes = []; invalidate(); draw(); } });
+$('clear').addEventListener('click', async () => {
+  if (layer().locked){ toast('This layer is locked'); return; } const L = layer(); if (!L.strokes.length || await ask('Clear layer "' + L.name + '"?')) { L.strokes = []; invalidate(); draw(); } });
 window.addEventListener('keydown', e => {
   if (e.key.toLowerCase() === 'f' && !e.metaKey && !e.ctrlKey && !e.altKey && !(e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range')){ e.preventDefault(); toggleFullscreen(); return; }
   if (viewing) return;
-  if (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range') return;
+  if (e.target && (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.target.type !== 'range' || e.target.isContentEditable)) return;   // typing: every key belongs to the field
+  if (document.querySelector('#veil.open')) return;
+  if (selectKey(e)){ e.preventDefault(); return; }
   if (S.tool === 'move' && /^Arrow(Up|Down|Left|Right)$/.test(e.key)){
     e.preventDefault(); const n = e.shiftKey ? 10 : 1;
     moveLayer(e.key === 'ArrowLeft' ? -n : e.key === 'ArrowRight' ? n : 0, e.key === 'ArrowUp' ? -n : e.key === 'ArrowDown' ? n : 0);
     return;
   }
   const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
-  const HOT = { p: 'pen', l: 'line', r: 'rect', o: 'ellipse', e: 'eraser', g: 'fill', v: 'move' };
+  const HOT = { p: 'pen', l: 'line', r: 'rect', o: 'ellipse', e: 'eraser', g: 'fill', v: 'select', m: 'move' };
   if (plain && HOT[e.key.toLowerCase()]){ e.preventDefault(); setTool(HOT[e.key.toLowerCase()]); return; }
   if (plain && e.key.toLowerCase() === 'y'){ e.preventDefault(); toggleSym(); return; }
   if (plain && (e.key === '[' || e.key === ']')){ e.preventDefault(); S.size = Math.max(1, Math.min(40, S.size + (e.key === ']' ? 1 : -1))); $('size').value = S.size; $('sizeOut').value = S.size; return; }
