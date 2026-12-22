@@ -29,7 +29,7 @@ test('a pressure stroke survives validation, is drawn as an outline, and the out
   const o = outlineOf(pts, pw, 10), half = x => { const ys = o.filter(p => Math.abs(p[0] - x) < 1).map(p => p[1]); return (Math.max(...ys) - Math.min(...ys)) / 2; };
   // the outline is drawn with a 2 px round stroke on top, so it sits 1 px inside the final edge (10 × 1.7 / 2 = 8.5)
   assert.ok(Math.abs(half(60) - 7.5) < 0.6, 'half width at a heavy point: ' + half(60));
-  assert.ok(o.every(p => p[1] >= 50 - 7.6 && p[1] <= 50 + 7.6));
+  assert.ok(o.every(p => p[1] >= 50 - 8 && p[1] <= 50 + 8), "points are whole numbers, so within 8");
   // mismatched or hostile pw is dropped rather than trusted
   assert.equal(cleanStroke({ color: '#161616', size: 10, pts, pw: [1, 2], j: 1 }).pw, undefined);
   assert.equal(cleanStroke({ color: '#161616', size: 10, pts, pw: ['a', {}, null, 1], j: 1 }).pw, undefined);
