@@ -7,5 +7,5 @@
   }
   if (shared) enterView(shared); else if (!(await restore())) await freshProject();
   window.__cpReady = true;
-  requestAnimationFrame(loop);
+  wake();
 })();

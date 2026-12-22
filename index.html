@@ -362,6 +362,30 @@ body.mobile #undo::before,body.mobile #redo::before{font-size:22px;line-height:1
 body.mobile #undo::before{content:"\21B6"} body.mobile #redo::before{content:"\21B7"}
 body.mobile.land #undo,body.mobile.land #redo{font-size:0}
 body.mobile #undo:disabled,body.mobile #redo:disabled{opacity:1;color:var(--chrome-edge)}
+
+/* Export preview */
+.xp{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.xp.single{grid-template-columns:1fr}
+.xp figure{margin:0;min-width:0;display:flex;flex-direction:column;gap:4px}
+.xp figcaption{font-size:13px;display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}
+.xp figcaption b{font-weight:600}
+.xp .frame{background:var(--desk-deep);border:2px solid var(--chrome-edge);display:flex;align-items:center;justify-content:center;aspect-ratio:1/1;overflow:hidden}
+.xp.single .frame{aspect-ratio:auto;max-height:46vh}
+.xp img{display:block;max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain}
+.xp.single img{max-height:46vh}
+.xfacts{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:13px;margin:0}
+.xfacts dt{color:var(--muted)} .xfacts dd{margin:0}
+.xp,.xmeter,.xfacts,.xwarn,.xopt,.xacts{flex:none}
+.xmeter{height:14px;border:2px solid var(--chrome-edge);background:#fff;position:relative;margin:2px 0}
+.xmeter i{position:absolute;left:0;top:0;bottom:0;background:#2a9d4a}
+.xmeter[data-tier="1"] i{background:#d9a514} .xmeter[data-tier="2"] i{background:var(--accent)}
+.xmeter s{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--chrome-edge)}
+.xwarn{font-size:13px;margin:0;padding:6px 8px;border:2px solid var(--chrome-edge);background:rgba(255,255,255,.35);list-style:none;display:flex;flex-direction:column;gap:3px}
+.xwarn li::before{content:"\25CF  ";color:var(--muted)} .xwarn li.x-bad::before{color:var(--accent)} .xwarn li.x-ok::before{color:#2a9d4a} .xwarn li.x-warn::before{color:#d9a514}
+.xopt{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px}
+.xopt select{font:inherit;font-size:13px;min-height:28px}
+.xacts{display:flex;gap:6px;flex-wrap:wrap}
+@media (max-width:520px){ .xp{grid-template-columns:1fr} .xp .frame{aspect-ratio:auto;max-height:34vh} .xp img{max-height:34vh} }
 </style>
 </head>
 <body>
@@ -540,7 +564,8 @@ body.mobile #undo:disabled,body.mobile #redo:disabled{opacity:1;color:var(--chro
 <h2 class="sec collapsed" data-sec="export"><button class="sec-t" aria-expanded="false">Export &amp; share <span class="dim">SVG · PNG · GIF · link</span></button></h2>
 <div class="export">
   <div class="row">
-    <button class="primary" id="download" title="Download the animated SVG">Download SVG</button>
+    <button class="primary" id="exportCheck" title="See exactly what will be exported and minted: size, limits, estimated cost, and optional size optimisation">Preview &amp; check</button>
+    <button id="download" title="Download the animated SVG">Download SVG</button>
     <button id="copy" title="Copy the SVG source">Copy SVG</button>
     <button id="dlPng" title="Save a 2048px PNG of the first frame, for posts and previews">Download PNG</button>
     <button id="dlGif" title="Save a looping GIF of the wiggle, for posts and previews">Download GIF</button>
@@ -1156,6 +1181,10 @@ function thin(st, eps){
   if (st.pw) out.pw = keep.map(i => st.pw[i]);
   return out;
 }
+// One fixed level of simplification, for previewing: every freehand stroke and fill thinned by eps.
+function thinDoc(doc, eps){
+  return { ...doc, layers: doc.layers.map(L => ({ ...L, strokes: L.strokes.map(st => thin(st, eps)) })) };
+}
 // Tolerances tried in order; 'frame' drops one wobble frame. Frame-by-frame drawings never lose frames.
 const OPTIMIZE_STEPS = [2, 3, 4, 6, 'frame', 'frame', 'frame', 8, 12];
 // sizeOf(doc) → exported bytes. Returns { doc, bytes, before, eps, frames } for the first step that fits, else the smallest reached.
@@ -1714,8 +1743,12 @@ function moveLayer(dx, dy){
 const cv = $('c'), ctx = cv.getContext('2d');
 let frame = 0, lastTick = 0, live = null, dpr = 1, dirty = true;
 let allFrames = false, onionOn = true;
-const touch = () => { dirty = true; };   // something visible changed: repaint on the next display frame
-const requestDraw = () => { dirty = true; };
+// The frame loop runs only while there is something to do: the animation is playing, or a repaint is pending.
+// An idle editor, a paused drawing and a background tab schedule no frames at all.
+let looping = false;
+const wake = () => { if (!looping && !document.hidden){ looping = true; requestAnimationFrame(loop); } };
+const touch = () => { dirty = true; wake(); };   // something visible changed: repaint on the next display frame
+const requestDraw = touch;
 // The frame on screen: the frame being edited when paused in frame-by-frame mode, else the playhead.
 const dispFrame = () => (S.anim && !S.playing) ? S.cur : frame % S.frames;
 
@@ -1825,7 +1858,7 @@ function drawGlitch(target, src, li, f, k, alpha = 1){   // src: the rendered la
   target.globalAlpha = 1;
 }
 function draw(){
-  dirty = false;
+  dirty = false; if (S.playing) wake();
   const f = dispFrame();
   const onion = S.anim && !S.playing && onionOn && !viewing;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1863,10 +1896,12 @@ const FULL_MSG = 'Canvas is full — 96 KB reached. ' + FULL_HINT;
 // One animation-frame loop: advance the playhead at the piece's speed, and repaint at most once per display frame
 // when something asked for it. Nothing is painted while the tab is hidden.
 function loop(t){
+  if (document.hidden){ looping = false; return; }
   if (S.playing && t - lastTick >= 1000 / S.fps){ lastTick = t; frame++; dirty = true; }
-  if (dirty && !document.hidden) draw();
-  requestAnimationFrame(loop);
+  if (dirty) draw();
+  if (S.playing) requestAnimationFrame(loop); else looping = false;
 }
+document.addEventListener('visibilitychange', () => { if (!document.hidden){ dirty = true; wake(); } });
 function fitCanvas(){
   // The stage is a box of its own in both layouts (the left column on wide screens, everything above the toolbar
   // on phones and tablets), so the canvas grows to fill it.
@@ -2846,7 +2881,7 @@ $('frames').addEventListener('change', () => { invalidate(); draw(); });
 $('bg').addEventListener('input', e => { S.bg = e.target.value; touch(); draw(); });
 $('bg').addEventListener('change', e => { S.bg = e.target.value; invalidate(); draw(); });
 $('play').addEventListener('click', e => {
-  S.playing = !S.playing; e.target.textContent = S.playing ? 'Pause' : 'Play';
+  S.playing = !S.playing; wake(); e.target.textContent = S.playing ? 'Pause' : 'Play';
   e.target.setAttribute('aria-pressed', String(S.playing));
   if (!S.playing && S.anim) frame = S.cur;
   $('fplay').textContent = e.target.textContent; $('fplay').setAttribute('aria-pressed', String(S.playing));
@@ -3366,6 +3401,94 @@ async function downloadGIF(){
 $('abxChain').addEventListener('change', () => { S.abxChain = $('abxChain').value; autosave(); });
 $('tokName').addEventListener('input', () => { S.name = tokenName().replace(/[^\w\- ]+/g, '').slice(0, 40) || 'untitled'; updateStat(); autosave(); });
 $('tokDesc').addEventListener('input', () => { S.desc = $('tokDesc').value; updateStat(); autosave(); });
+// ---------- export preview ----------
+// Shows the file that would be downloaded or minted, as the browser renders it from the SVG itself (not the editor's
+// canvas), with its size against the on-chain limits, what minting it would take, and an optional optimised version
+// to compare side by side. Nothing changes in the drawing unless "Use the optimised version" is pressed, and that
+// is one undo step.
+const NET_NAME = { ethereum: 'Ethereum', base: 'Base', arbitrum: 'Arbitrum One', sepolia: 'Sepolia (testnet)', 'base-sepolia': 'Base Sepolia (testnet)' };
+const XP_LEVELS = [['none', 'None: keep every point'], ['2', 'Light'], ['4', 'Medium'], ['8', 'Strong'], ['fit48', 'Fit to 48 KB (two transactions)'], ['fit4', 'Fit to 4 KB (one transaction)']];
+function mk(tag, attrs, ...kids){
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})){ if (k === 'class') n.className = v; else if (k === 'text') n.textContent = v; else if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else if (v !== false && v != null) n.setAttribute(k, v === true ? '' : v); }
+  for (const kid of kids) if (kid != null) n.append(kid);
+  return n;
+}
+const svgOfDoc = d => buildSVG(d, (st, L) => framePaths(st, st.j, layerAmp(L, d), d.seed, d.frames));
+// A candidate at the chosen level. Returns { doc, svg, bytes }; doc === S when nothing would change.
+function exportCandidate(level){
+  let doc = S;
+  if (level === 'fit48' || level === 'fit4') doc = optimizeDoc(S, level === 'fit4' ? TIER_SINGLE : BUDGET, sizeOfDoc).doc;
+  else if (level !== 'none') doc = thinDoc(S, Number(level));
+  const svg = doc === S ? toSVG() : svgOfDoc(doc), bytes = utf8(svg).length;
+  return bytes >= budgetBytes() && doc !== S ? { doc: S, svg: toSVG(), bytes: budgetBytes() } : { doc, svg, bytes };
+}
+function exportFacts(bytes, quote){
+  const plan = mintPlan(bytes), tier = tierOf(bytes), over = bytes > HARD_LIMIT;
+  return {
+    tier, over, plan,
+    size: bytes.toLocaleString() + ' bytes (' + fmtKB(bytes) + ')',
+    how: over ? 'Too large to mint' : ['One transaction: the image goes inline in the mint', 'Two transactions: store the image, then mint', plan.tx + ' transactions: ' + (plan.tx - 1) + ' to store the image, then mint'][tier],
+    cost: over ? 'n/a' : priceText(plan.gas, quote) + (quote ? ' · about ' + (plan.gas / 1e6).toFixed(1) + 'M gas' : ''),
+  };
+}
+function exportWarnings(bytes){
+  const out = [], hidden = S.layers.filter(L => !L.visible && L.strokes.length).length, n = totalStrokes();
+  if (!n) out.push(['bad', 'Nothing is drawn yet. The export would be an empty canvas.']);
+  if (bytes > HARD_LIMIT) out.push(['bad', 'Over 96 KB. This cannot be minted; some providers could not read the token back. Optimise below or remove strokes.']);
+  else if (bytes > BUDGET) out.push(['bad', 'Over 48 KB. Minting needs several storage transactions and costs the most. Optimising to 48 KB brings it back to two.']);
+  else if (bytes > TIER_SINGLE) out.push(['warn', 'Between 4 and 48 KB. Mints in two transactions through the ABX chunk store, at about a third of the gas per byte of inline storage.']);
+  else if (n) out.push(['ok', 'Under 4 KB. Mints in a single transaction.']);
+  if (hidden) out.push(['warn', hidden + (hidden === 1 ? ' hidden layer is' : ' hidden layers are') + ' left out of the export. Show ' + (hidden === 1 ? 'it' : 'them') + ' to include ' + (hidden === 1 ? 'it' : 'them') + '.']);
+  if (isAnimated(S) && !S.anim && S.frames > 4) out.push(['warn', S.frames + ' wobble frames: every wobbling stroke is stored ' + S.frames + ' times. Fewer frames (Wiggle panel) is the cheapest way to save space.']);
+  if (!isAnimated(S) && n) out.push(['ok', 'This piece is still: no wobble, glitch or drawn frames, so the SVG has no animation.']);
+  out.push(['ok', 'The wobble is fixed by the project seed (' + S.seed + '), so every export of this drawing is identical, byte for byte.']);
+  return out;
+}
+function showExportCheck(){
+  openSheet('Export preview', body => {
+    const base = { svg: toSVG(), bytes: budgetBytes() };
+    let cand = { doc: S, svg: base.svg, bytes: base.bytes }, quote = freshQuote();
+    const imgA = mk('img', { alt: 'The export as it will be rendered', id: 'xpImgA' }), imgB = mk('img', { alt: 'The optimised export', id: 'xpImgB' });
+    const capA = mk('figcaption'), capB = mk('figcaption');
+    const figB = mk('figure', { id: 'xpFigB' }, mk('div', { class: 'frame' }, imgB), capB);
+    const view = mk('div', { class: 'xp single', id: 'xp' }, mk('figure', {}, mk('div', { class: 'frame' }, imgA), capA), figB);
+    const meter = mk('div', { class: 'xmeter', id: 'xpMeter', role: 'img' }, mk('i'), mk('s', { style: 'left:' + (TIER_SINGLE / HARD_LIMIT * 100) + '%' }), mk('s', { style: 'left:50%' }));
+    const facts = mk('dl', { class: 'xfacts', id: 'xpFacts' }), warns = mk('ul', { class: 'xwarn', id: 'xpWarn' });
+    const level = mk('select', { id: 'xpLevel', 'aria-label': 'Optimisation level' }, ...XP_LEVELS.map(([v, t]) => mk('option', { value: v, text: t })));
+    const note = mk('span', { class: 'dim', id: 'xpNote' });
+    const apply = mk('button', { id: 'xpApply', class: 'primary', text: 'Use the optimised version', onclick: () => {
+      if (cand.doc === S) return;
+      S.layers = cand.doc.layers; S.frames = cand.doc.frames; S.cur = Math.min(S.cur, S.frames - 1);
+      syncControls(false); invalidate(); draw(); toast('Optimised: ' + fmtKB(base.bytes) + ' → ' + fmtKB(cand.bytes) + '. Undo brings the original back');
+      showExportCheck();
+    } });
+    const src = svg => 'data:image/svg+xml;base64,' + b64(svg);
+    const paint = () => {
+      const optimised = cand.doc !== S, f = exportFacts(cand.bytes, quote), saved = base.bytes - cand.bytes;
+      view.classList.toggle('single', !optimised); figB.hidden = !optimised; apply.hidden = !optimised;
+      capA.replaceChildren(mk('b', { text: optimised ? 'Original' : 'Exported SVG' }), mk('span', { text: fmtKB(base.bytes) + ' · ' + S.w + '×' + S.h + (isAnimated(S) ? ' · animated' : ' · still') }));
+      if (optimised){ imgB.src = src(cand.svg); capB.replaceChildren(mk('b', { text: 'Optimised' }), mk('span', { text: fmtKB(cand.bytes) + ' · ' + Math.round(saved / base.bytes * 100) + '% smaller' })); }
+      meter.dataset.tier = String(f.tier); meter.firstChild.style.width = Math.min(100, cand.bytes / HARD_LIMIT * 100) + '%';
+      meter.setAttribute('aria-label', fmtKB(cand.bytes) + ' of the 96 KB maximum. Marks at 4 KB and 48 KB');
+      const rows = [['Size', f.size + (optimised ? ' after optimising, from ' + fmtKB(base.bytes) : '')], ['Limits', '4 KB one transaction · 48 KB two transactions · 96 KB maximum'], ['Minting', f.how],
+        ['Estimated cost', f.cost + ' on ' + (NET_NAME[S.abxChain] || S.abxChain) + (quote ? '' : ' · connect a wallet in Mint to see a price')], ['Format', 'SVG ' + (isAnimated(S) ? 'with ' + (S.anim ? S.frames + ' drawn frames' : S.frames + ' wobble frames') + ' at ' + S.fps + ' fps' : 'without animation') + ' · no scripts, no external files']];
+      facts.replaceChildren(...rows.flatMap(([k, v]) => [mk('dt', { text: k }), mk('dd', { text: v })]));
+      warns.replaceChildren(...exportWarnings(cand.bytes).map(([cls, t]) => mk('li', { class: 'x-' + cls, text: t })));
+      note.textContent = level.value === 'none' ? 'Simplifies freehand lines and fills. Shapes stay exact.' : optimised ? (cand.doc.frames !== S.frames ? 'Also drops to ' + cand.doc.frames + ' wobble frames. ' : '') + 'Compare the two before using it.' : 'Nothing to gain at this level: the drawing is already this simple.';
+    };
+    level.addEventListener('change', () => { cand = exportCandidate(level.value); paint(); });
+    imgA.src = src(base.svg);
+    body.append(view, meter, facts, warns,
+      mk('div', { class: 'xopt' }, mk('label', { for: 'xpLevel', text: 'Optimise' }), level, note),
+      mk('div', { class: 'xacts' }, apply,
+        mk('button', { id: 'xpDownload', text: 'Download SVG', onclick: () => { if (!totalStrokes()){ toast('Draw something first'); return; } saveFile((S.name || 'chainpainter') + '.svg', base.svg, 'SVG saved'); } }),
+        mk('button', { id: 'xpMint', text: 'Go to Mint', onclick: () => { if (sheetClose) sheetClose(); openSection('mint'); } })));
+    paint();
+    refreshGasQuote().then(q => { if (q && body.isConnected){ quote = q; paint(); } });
+  }, { wide: true });
+}
+$('exportCheck').addEventListener('click', showExportCheck);
 // ---------- share links ----------
 // The whole project is deflated and base64url-encoded into the URL fragment: #v=1.<data> (1 = deflate-raw,
 // 0 = plain). Nothing leaves the browser; the link doubles as a backup and can be remixed by anyone.
@@ -3505,7 +3628,7 @@ window.ChainPainter = {
   refreshBudget: () => updateBudget(),
 };
 // Internals for the automated tests and for debugging in the console. Nothing in the app reads this.
-window.__cp = { S, hist, get frame(){ return dispFrame(); }, draw, toSVG, undo: () => undoDoc(), redo: () => redoDoc(), bitmaps, shareURL: () => shareURL(), sel: () => [...selNow()], selBox: () => selBox(), handles: () => selHandles(selBox()) };
+window.__cp = { S, hist, get frame(){ return dispFrame(); }, draw, toSVG, undo: () => undoDoc(), redo: () => redoDoc(), change: () => { invalidate(); draw(); }, bitmaps, shareURL: () => shareURL(), sel: () => [...selNow()], selBox: () => selBox(), handles: () => selHandles(selBox()) };
 // ---------- boot ----------
 (async () => {
   let shared = null;
@@ -3515,7 +3638,7 @@ window.__cp = { S, hist, get frame(){ return dispFrame(); }, draw, toSVG, undo: 
   }
   if (shared) enterView(shared); else if (!(await restore())) await freshProject();
   window.__cpReady = true;
-  requestAnimationFrame(loop);
+  wake();
 })();
 })();
 </script>

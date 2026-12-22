@@ -5,8 +5,12 @@
 const cv = $('c'), ctx = cv.getContext('2d');
 let frame = 0, lastTick = 0, live = null, dpr = 1, dirty = true;
 let allFrames = false, onionOn = true;
-const touch = () => { dirty = true; };   // something visible changed: repaint on the next display frame
-const requestDraw = () => { dirty = true; };
+// The frame loop runs only while there is something to do: the animation is playing, or a repaint is pending.
+// An idle editor, a paused drawing and a background tab schedule no frames at all.
+let looping = false;
+const wake = () => { if (!looping && !document.hidden){ looping = true; requestAnimationFrame(loop); } };
+const touch = () => { dirty = true; wake(); };   // something visible changed: repaint on the next display frame
+const requestDraw = touch;
 // The frame on screen: the frame being edited when paused in frame-by-frame mode, else the playhead.
 const dispFrame = () => (S.anim && !S.playing) ? S.cur : frame % S.frames;
 
@@ -116,7 +120,7 @@ function drawGlitch(target, src, li, f, k, alpha = 1){   // src: the rendered la
   target.globalAlpha = 1;
 }
 function draw(){
-  dirty = false;
+  dirty = false; if (S.playing) wake();
   const f = dispFrame();
   const onion = S.anim && !S.playing && onionOn && !viewing;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -154,10 +158,12 @@ const FULL_MSG = 'Canvas is full — 96 KB reached. ' + FULL_HINT;
 // One animation-frame loop: advance the playhead at the piece's speed, and repaint at most once per display frame
 // when something asked for it. Nothing is painted while the tab is hidden.
 function loop(t){
+  if (document.hidden){ looping = false; return; }
   if (S.playing && t - lastTick >= 1000 / S.fps){ lastTick = t; frame++; dirty = true; }
-  if (dirty && !document.hidden) draw();
-  requestAnimationFrame(loop);
+  if (dirty) draw();
+  if (S.playing) requestAnimationFrame(loop); else looping = false;
 }
+document.addEventListener('visibilitychange', () => { if (!document.hidden){ dirty = true; wake(); } });
 function fitCanvas(){
   // The stage is a box of its own in both layouts (the left column on wide screens, everything above the toolbar
   // on phones and tablets), so the canvas grows to fill it.

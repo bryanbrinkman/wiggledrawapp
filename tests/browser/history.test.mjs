@@ -92,3 +92,21 @@ test('history shares strokes between states instead of copying the drawing', asy
     assert.equal(info.slots, 78, '0+1+…+12 references, nothing else');
   } finally { await page.closeAll(); }
 });
+
+test('the frame loop sleeps when nothing moves: paused or idle schedules no animation frames', async () => {
+  const { openApp, stroke, strokeCount } = await import('../helpers.mjs');
+  const page = await openApp({ init: { fn: () => { const r = window.requestAnimationFrame.bind(window); window.__raf = 0; window.requestAnimationFrame = f => { window.__raf++; return r(f); }; } } });
+  try {
+    const count = async ms => { await page.evaluate(() => { window.__raf = 0; }); await page.waitForTimeout(ms); return page.evaluate(() => window.__raf); };
+    assert.ok(await count(500) > 10, 'playing: frames are scheduled');
+    await page.click('#play'); await page.waitForTimeout(100);
+    assert.equal(await count(600), 0, 'paused: none');
+    await stroke(page, [[100, 100], [300, 300]]); await page.waitForTimeout(100);
+    assert.equal(await strokeCount(page), 1); assert.equal(await count(600), 0, 'idle after drawing: none');
+    const ink = await page.evaluate(() => { const c = document.getElementById('c'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 16) if (d[i] < 80) n++; return n; });
+    assert.ok(ink > 50, 'the stroke was still painted');
+    await page.click('#play'); const a = await page.evaluate(() => window.__cp.frame); await page.waitForTimeout(260);
+    assert.notEqual(await page.evaluate(() => window.__cp.frame), a, 'playing again advances the frame'); assert.ok(await count(400) > 10);
+    assert.deepEqual(page.errors, []);
+  } finally { await page.closeAll(); }
+});

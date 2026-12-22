@@ -89,7 +89,7 @@ $('frames').addEventListener('change', () => { invalidate(); draw(); });
 $('bg').addEventListener('input', e => { S.bg = e.target.value; touch(); draw(); });
 $('bg').addEventListener('change', e => { S.bg = e.target.value; invalidate(); draw(); });
 $('play').addEventListener('click', e => {
-  S.playing = !S.playing; e.target.textContent = S.playing ? 'Pause' : 'Play';
+  S.playing = !S.playing; wake(); e.target.textContent = S.playing ? 'Pause' : 'Play';
   e.target.setAttribute('aria-pressed', String(S.playing));
   if (!S.playing && S.anim) frame = S.cur;
   $('fplay').textContent = e.target.textContent; $('fplay').setAttribute('aria-pressed', String(S.playing));

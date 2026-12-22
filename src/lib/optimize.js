@@ -16,6 +16,10 @@ function thin(st, eps){
   if (st.pw) out.pw = keep.map(i => st.pw[i]);
   return out;
 }
+// One fixed level of simplification, for previewing: every freehand stroke and fill thinned by eps.
+export function thinDoc(doc, eps){
+  return { ...doc, layers: doc.layers.map(L => ({ ...L, strokes: L.strokes.map(st => thin(st, eps)) })) };
+}
 // Tolerances tried in order; 'frame' drops one wobble frame. Frame-by-frame drawings never lose frames.
 export const OPTIMIZE_STEPS = [2, 3, 4, 6, 'frame', 'frame', 'frame', 8, 12];
 // sizeOf(doc) → exported bytes. Returns { doc, bytes, before, eps, frames } for the first step that fits, else the smallest reached.

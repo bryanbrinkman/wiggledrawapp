@@ -1,0 +1,126 @@
+{
+ "label": "after (final)",
+ "when": "2026-12-22",
+ "cases": {
+  "300 strokes of 12 points, 3 frames": {
+   "svgBytes": 76143,
+   "loadMs": 117,
+   "playbackFrameMs": {
+    "n": 10,
+    "median": 0.1,
+    "p95": 26.5,
+    "max": 26.5,
+    "total": 27.8
+   },
+   "exportMs": {
+    "n": 5,
+    "median": 0.3,
+    "p95": 0.7,
+    "max": 0.7,
+    "total": 1.9
+   },
+   "pointerdownMs": {
+    "n": 6,
+    "median": 0.5,
+    "p95": 0.8,
+    "max": 0.8,
+    "total": 2
+   },
+   "pointermoveMs": {
+    "n": 279,
+    "median": 0,
+    "p95": 0.1,
+    "max": 0.3,
+    "total": 4.3
+   },
+   "pointerupMs": {
+    "n": 6,
+    "median": 9.7,
+    "p95": 10.7,
+    "max": 10.7,
+    "total": 31.3
+   },
+   "heapMB": 10
+  },
+  "1000 strokes of 4 points, 2 frames": {
+   "svgBytes": 85336,
+   "loadMs": 121,
+   "playbackFrameMs": {
+    "n": 10,
+    "median": 0.2,
+    "p95": 0.2,
+    "max": 0.2,
+    "total": 1.6
+   },
+   "exportMs": {
+    "n": 5,
+    "median": 0.6,
+    "p95": 0.9,
+    "max": 0.9,
+    "total": 2.7
+   },
+   "pointerdownMs": {
+    "n": 6,
+    "median": 0.8,
+    "p95": 1.2,
+    "max": 1.2,
+    "total": 3.1
+   },
+   "pointermoveMs": {
+    "n": 279,
+    "median": 0,
+    "p95": 0.1,
+    "max": 0.3,
+    "total": 2.4
+   },
+   "pointerupMs": {
+    "n": 6,
+    "median": 9.7,
+    "p95": 12,
+    "max": 12,
+    "total": 31.5
+   },
+   "heapMB": 10
+  },
+  "2500 strokes of 12 points, 3 frames (over the limit)": {
+   "svgBytes": 618972,
+   "loadMs": 657,
+   "playbackFrameMs": {
+    "n": 10,
+    "median": 0.2,
+    "p95": 0.3,
+    "max": 0.3,
+    "total": 2
+   },
+   "exportMs": {
+    "n": 5,
+    "median": 2.2,
+    "p95": 2.3,
+    "max": 2.3,
+    "total": 10.3
+   },
+   "pointerdownMs": {
+    "n": 6,
+    "median": 3.7,
+    "p95": 4.1,
+    "max": 4.1,
+    "total": 12.1
+   },
+   "pointermoveMs": {
+    "n": 279,
+    "median": 0,
+    "p95": 0,
+    "max": 0.1,
+    "total": 0.8
+   },
+   "pointerupMs": {
+    "n": 6,
+    "median": 0,
+    "p95": 0.2,
+    "max": 0.2,
+    "total": 0.2
+   },
+   "heapMB": 15
+  }
+ }
+}

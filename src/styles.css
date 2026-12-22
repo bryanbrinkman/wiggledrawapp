@@ -345,3 +345,27 @@ body.mobile #undo::before,body.mobile #redo::before{font-size:22px;line-height:1
 body.mobile #undo::before{content:"\21B6"} body.mobile #redo::before{content:"\21B7"}
 body.mobile.land #undo,body.mobile.land #redo{font-size:0}
 body.mobile #undo:disabled,body.mobile #redo:disabled{opacity:1;color:var(--chrome-edge)}
+
+/* Export preview */
+.xp{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.xp.single{grid-template-columns:1fr}
+.xp figure{margin:0;min-width:0;display:flex;flex-direction:column;gap:4px}
+.xp figcaption{font-size:13px;display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}
+.xp figcaption b{font-weight:600}
+.xp .frame{background:var(--desk-deep);border:2px solid var(--chrome-edge);display:flex;align-items:center;justify-content:center;aspect-ratio:1/1;overflow:hidden}
+.xp.single .frame{aspect-ratio:auto;max-height:46vh}
+.xp img{display:block;max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain}
+.xp.single img{max-height:46vh}
+.xfacts{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:13px;margin:0}
+.xfacts dt{color:var(--muted)} .xfacts dd{margin:0}
+.xp,.xmeter,.xfacts,.xwarn,.xopt,.xacts{flex:none}
+.xmeter{height:14px;border:2px solid var(--chrome-edge);background:#fff;position:relative;margin:2px 0}
+.xmeter i{position:absolute;left:0;top:0;bottom:0;background:#2a9d4a}
+.xmeter[data-tier="1"] i{background:#d9a514} .xmeter[data-tier="2"] i{background:var(--accent)}
+.xmeter s{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--chrome-edge)}
+.xwarn{font-size:13px;margin:0;padding:6px 8px;border:2px solid var(--chrome-edge);background:rgba(255,255,255,.35);list-style:none;display:flex;flex-direction:column;gap:3px}
+.xwarn li::before{content:"\25CF  ";color:var(--muted)} .xwarn li.x-bad::before{color:var(--accent)} .xwarn li.x-ok::before{color:#2a9d4a} .xwarn li.x-warn::before{color:#d9a514}
+.xopt{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px}
+.xopt select{font:inherit;font-size:13px;min-height:28px}
+.xacts{display:flex;gap:6px;flex-wrap:wrap}
+@media (max-width:520px){ .xp{grid-template-columns:1fr} .xp .frame{aspect-ratio:auto;max-height:34vh} .xp img{max-height:34vh} }
