@@ -24,6 +24,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&display=swap" rel="stylesheet">
 <script>
+// Hold the first paint of the workspace until the saved drawing is restored and the canvas is fitted, so nothing
+// jumps on load. The timer is a safety net: the page shows itself even if start-up fails.
+document.documentElement.classList.add('booting'); setTimeout(function(){ document.documentElement.classList.remove('booting'); }, 2500);
 // Vercel Web Analytics (privacy-friendly, no cookies). Loads only on the deployed site; the script is served
 // by Vercel at /_vercel/insights/script.js once Analytics is enabled in the project dashboard.
 if (location.protocol === 'https:' && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){

@@ -20,6 +20,7 @@
       resetHistory(); fitCanvas(); toast('Remixing as a new project. Your own drawings are in Projects');
     } catch { toast('That artwork cannot be remixed'); }
   }
+  document.documentElement.classList.remove('booting');
   window.__cpReady = true;
   wake();
 })();

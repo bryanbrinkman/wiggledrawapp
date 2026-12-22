@@ -408,3 +408,5 @@ body.mobile header .navlink{min-height:36px;display:inline-flex;align-items:cent
   body.mobile header .tipbtn{margin-right:-12px}
   body.mobile .secret{margin-left:-9px}
 }
+/* see the first script in the page: the workspace appears once it is laid out */
+html.booting body > *:not(header){visibility:hidden}

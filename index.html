@@ -24,6 +24,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&display=swap" rel="stylesheet">
 <script>
+// Hold the first paint of the workspace until the saved drawing is restored and the canvas is fitted, so nothing
+// jumps on load. The timer is a safety net: the page shows itself even if start-up fails.
+document.documentElement.classList.add('booting'); setTimeout(function(){ document.documentElement.classList.remove('booting'); }, 2500);
 // Vercel Web Analytics (privacy-friendly, no cookies). Loads only on the deployed site; the script is served
 // by Vercel at /_vercel/insights/script.js once Analytics is enabled in the project dashboard.
 if (location.protocol === 'https:' && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
@@ -442,6 +445,8 @@ body.mobile header .navlink{min-height:36px;display:inline-flex;align-items:cent
   body.mobile header .tipbtn{margin-right:-12px}
   body.mobile .secret{margin-left:-9px}
 }
+/* see the first script in the page: the workspace appears once it is laid out */
+html.booting body > *:not(header){visibility:hidden}
 </style>
 </head>
 <body>
@@ -3721,6 +3726,7 @@ window.__cp = { S, hist, get frame(){ return dispFrame(); }, draw, toSVG, undo: 
       resetHistory(); fitCanvas(); toast('Remixing as a new project. Your own drawings are in Projects');
     } catch { toast('That artwork cannot be remixed'); }
   }
+  document.documentElement.classList.remove('booting');
   window.__cpReady = true;
   wake();
 })();
