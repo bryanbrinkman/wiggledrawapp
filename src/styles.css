@@ -369,3 +369,31 @@ body.mobile #undo:disabled,body.mobile #redo:disabled{opacity:1;color:var(--chro
 .xopt select{font:inherit;font-size:13px;min-height:28px}
 .xacts{display:flex;gap:6px;flex-wrap:wrap}
 @media (max-width:520px){ .xp{grid-template-columns:1fr} .xp .frame{aspect-ratio:auto;max-height:34vh} .xp img{max-height:34vh} }
+
+/* Site navigation in the header */
+.navlink{color:#fff;font-size:15px;font-weight:600;text-decoration:none;border:2px solid rgba(255,255,255,.55);padding:2px 10px;margin-left:6px}
+.navlink:hover,.navlink:focus-visible{background:var(--accent);border-color:#8a2812;outline:none}
+header .navlink + .tipbtn{margin-left:auto}
+body.mobile header .navlink{min-height:36px;display:inline-flex;align-items:center}
+/* Keep the header on one line now that Gallery is in it */
+@media (max-width:1099px){ header .tipbtn .long{display:none} }
+@media (max-width:939px){ body.mobile:not(.view) #tagline{display:none} }
+@media (max-width:719px){ header .tipbtn .word,header .by .pre{display:inline} }
+@media (max-width:459px){
+  body.mobile header{gap:6px}
+  body.mobile header h1{font-size:16px}
+  body.mobile header .navlink{font-size:13px;padding:1px 6px;margin-left:0}
+  body.mobile header .by .pre{display:none}
+  body.mobile header .by{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  /* 44 px touch targets that borrow the gaps and the edge padding instead of pushing the row wider */
+  body.mobile .secret{width:44px;min-width:44px;margin:0 -10px 0 -6px}
+  body.mobile header .tipbtn{flex:none;overflow:visible;min-width:44px;padding:0;margin-right:-3px;text-align:center}
+}
+@media (max-width:379px){
+  body.mobile header{gap:5px}
+  body.mobile header h1{font-size:15px}
+  body.mobile header .navlink{border-width:1px;padding:1px 4px}
+  body.mobile header .tipbtn .word{display:none}
+  body.mobile header .tipbtn{margin-right:-12px}
+  body.mobile .secret{margin-left:-9px}
+}

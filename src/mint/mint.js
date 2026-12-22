@@ -280,12 +280,13 @@ async function estimate(to, data){
   return { gas, feeWei };
 }
 // Send one transaction and wait for it. The limit is the estimate plus a quarter, never above the per-transaction ceiling.
-async function sendTx(to, data, gas, label){
+async function sendTx(to, data, gas, label, onHash){
   const limit = (gas * 125n) / 100n;
   const hash = await rpc('eth_sendTransaction', [{ from: account, to, data, value: '0x0', gas: '0x' + (limit > TX_GAS_CAP ? TX_GAS_CAP : limit).toString(16) }]);
+  if (onHash) try { onHash(hash); } catch { /* reporting must never get in the way of the mint */ }
   txState = { ...txState, stage: 'pending', hash, label }; render();
-  let receipt = null;
-  for (let i = 0; i < 400 && !receipt; i++){ await new Promise(r => setTimeout(r, 3000)); receipt = await rpc('eth_getTransactionReceipt', [hash]).catch(() => null); }
+  let receipt = null; const wait = window.__cpMintPoll || 3000;
+  for (let i = 0; i < 400 && !receipt; i++){ await new Promise(r => setTimeout(r, wait)); receipt = await rpc('eth_getTransactionReceipt', [hash]).catch(() => null); }
   if (!receipt) throw new Error('Still pending after 20 minutes. Check the explorer link.');
   if (receipt.status !== '0x1') throw new Error('The transaction reverted. Nothing changed; gas was spent.');
   return { hash, receipt };
@@ -374,6 +375,7 @@ async function confirmTx(){
       txState = { ...t, stage: 'done', hash, receipt, contract: t.predicted };
     } else {
       let manifest = t.manifest; const pointers = t.pointers ? [...t.pointers] : null; let last = null;
+      const sid = await galleryBegin(t);
       const settle = async m => {   // a manifest exists: check what it serves is exactly the drawing, then remember it
         if (!m) throw new Error('The image was stored, but its address could not be read from the receipt. Check the transaction.');
         if (!(await storedMatches(m, t.raw))) throw new Error('The stored image does not match the drawing, so nothing was minted.');
@@ -393,13 +395,14 @@ async function confirmTx(){
           manifest = await settle(manifestFrom((await sendTx(CHUNK_STORE, data, (await estimate(CHUNK_STORE, data)).gas, going)).receipt));
         } else {
           const data = t.chunked ? encodeMintPiece(t.tokenId, { ...t.piece, imageReader: readerValue(manifest) }, account) : st.data;
-          last = await sendTx(t.to, data, t.chunked ? (await estimate(t.to, data)).gas : st.gas, cap(going));
+          last = await sendTx(t.to, data, t.chunked ? (await estimate(t.to, data)).gas : st.gas, cap(going), h => galleryReport(sid, h));
         }
         stepsDone = i + 1;
       }
       const ids = mintedIds(last.receipt, t.coll.address); const tokenId = ids.length ? ids[0] : t.tokenId;
       remember({ ...t.coll, minted: Number(tokenId) + 1 }); gallery.key = '';   // reload the gallery with the new piece
-      txState = { ...t, stage: 'done', hash: last.hash, receipt: last.receipt, contract: t.coll.address, tokenId, manifest };
+      txState = { ...t, stage: 'done', hash: last.hash, receipt: last.receipt, contract: t.coll.address, tokenId, manifest, gallery: sid ? { state: 'waiting' } : null };
+      if (sid){ const mine = last.hash; galleryFinish(sid, mine, t.piece.svg, g => { if (txState && txState.stage === 'done' && txState.hash === mine){ txState = { ...txState, gallery: g }; renderResult(); } }); }
     }
   } catch (e){
     txState = { ...t, stage: 'error', hash: txState.hash, msg: friendly(e) + (stepsDone > 0 ? ' What is already stored on-chain is kept: press Mint artwork again to carry on from there. You will not pay for it twice.' : '') };
@@ -505,6 +508,83 @@ function friendly(e){
 }
 const short = a => a ? a.slice(0, 6) + '…' + a.slice(-4) : '';
 
+// ───────────────────────── public gallery ─────────────────────────
+// A minted artwork is offered to the gallery at /gallery. The server does the checking: this code only tells it where
+// to look. A session is opened before the first transaction (with the SHA-256 of the SVG about to be minted), the
+// transaction hash is reported the moment the wallet returns it, and again once it has confirmed. If this tab closes
+// in between, the server finds the mint on its own; unfinished reports are also retried the next time the app opens.
+// Nothing here can block or fail a mint.
+const GALLERY_API = '/api/gallery/', PENDING_KEY = 'chainpainter:gallery-pending';
+const galleryOpt = { list: true, remix: false };
+try { const o = JSON.parse(localStorage.getItem('chainpainter:gallery-opt') || 'null'); if (o){ galleryOpt.list = o.list !== false; galleryOpt.remix = o.remix === true; } } catch { /* defaults */ }
+const saveGalleryOpt = () => { try { localStorage.setItem('chainpainter:gallery-opt', JSON.stringify(galleryOpt)); } catch { /* private mode */ } };
+let galleryInfo = null;   // { configured, testnets } once the server has answered; null while unknown or unreachable
+async function galleryCall(op, body, { keepalive = false, timeout = 8000 } = {}){
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), timeout);
+  try {
+    const res = await fetch(GALLERY_API + op, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), keepalive, signal: ctl.signal } : { signal: ctl.signal });
+    let json = null; try { json = await res.json(); } catch { /* not JSON */ }
+    return { status: res.status, json };
+  } finally { clearTimeout(timer); }
+}
+async function galleryStatus(){
+  if (galleryInfo || !/^https?:$/.test(location.protocol)) return galleryInfo;
+  try { const r = await galleryCall('status'); if (r.status === 200 && r.json){ galleryInfo = { configured: !!r.json.configured, testnets: r.json.testnets !== false }; render(); } } catch { /* no gallery: minting is unaffected */ }
+  return galleryInfo;
+}
+const galleryOffered = chain => !!(galleryInfo && galleryInfo.configured && (galleryInfo.testnets || !chain.testnet));
+async function sha256Hex(bytes){ return hexOf(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))); }
+const pendingList = () => { try { const a = JSON.parse(localStorage.getItem(PENDING_KEY) || '[]'); return Array.isArray(a) ? a.filter(x => x && typeof x.sid === 'string') : []; } catch { return []; } };
+const pendingSave = list => { try { localStorage.setItem(PENDING_KEY, JSON.stringify(list.slice(-20))); } catch { /* fine */ } };
+const pendingPut = entry => pendingSave([...pendingList().filter(x => x.sid !== entry.sid), entry]);
+const pendingDrop = sid => pendingSave(pendingList().filter(x => x.sid !== sid));
+// Before the first transaction: open a session for exactly these bytes. Returns the session id, or null if the gallery cannot be reached.
+async function galleryBegin(t){
+  if (!galleryOpt.list || !galleryOffered(t.chain)) return null;
+  try {
+    const body = { chainId: t.chain.id, contract: t.coll.address, wallet: account, svgHash: await sha256Hex(t.raw), tokenId: t.tokenId.toString() };
+    if (galleryOpt.remix && CP().project){ body.allowRemix = true; body.source = CP().project(); }
+    const r = await galleryCall('session', body, { timeout: 6000 });
+    if (r.status === 200 && r.json && r.json.sid){ pendingPut({ sid: r.json.sid, t: Date.now() }); return r.json.sid; }
+  } catch { /* carry on without it */ }
+  return null;
+}
+// The wallet has returned a hash: tell the server now, in a request that survives the tab closing.
+function galleryReport(sid, hash){ if (!sid) return; pendingPut({ sid, tx: hash, t: Date.now() }); galleryCall('register', { sid, txHash: hash }, { keepalive: true }).catch(() => {}); }
+// A PNG of the first frame for link previews (the grid itself always shows the verified on-chain image).
+async function galleryThumb(svg){
+  try {
+    const img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.replace(/<animate [^>]*\/>/g, '')); await img.decode();
+    for (const side of [1000, 700, 480]){
+      const k = side / Math.max(img.naturalWidth, img.naturalHeight), c = document.createElement('canvas'); c.width = Math.max(64, Math.round(img.naturalWidth * k)); c.height = Math.max(64, Math.round(img.naturalHeight * k));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); const b64 = c.toDataURL('image/png').split(',')[1];
+      if (b64 && b64.length < 500000) return b64;
+    }
+  } catch { /* no preview picture */ }
+  return undefined;
+}
+// After the receipt: ask the server to check and list it, waiting through the confirmations it requires.
+async function galleryFinish(sid, hash, svg, onUpdate){
+  const thumb = await galleryThumb(svg);
+  for (let i = 0; i < 12; i++){
+    let r = null; try { r = await galleryCall('register', { sid, txHash: hash, thumb }, { timeout: 15000 }); } catch { /* try again */ }
+    if (r && r.status === 200 && r.json && r.json.item){ pendingDrop(sid); onUpdate({ state: 'listed', item: r.json.item }); return; }
+    if (r && r.status >= 400 && r.status < 500 && r.status !== 429){ pendingDrop(sid); onUpdate({ state: 'refused', msg: (r.json && r.json.message) || 'The gallery could not verify this mint.' }); return; }
+    onUpdate({ state: 'waiting' }); await new Promise(res => setTimeout(res, window.__cpMintPoll || 7000));
+  }
+  onUpdate({ state: 'later' });   // the server keeps checking on its own
+}
+// On opening the app: finish reporting mints from an earlier visit.
+async function galleryResume(){
+  const list = pendingList().filter(x => Date.now() - x.t < 4 * 86400000); pendingSave(list);
+  if (!list.length || !(await galleryStatus()) || !galleryInfo.configured) return;
+  for (const x of list){
+    if (!x.tx) continue;   // without a hash only the server's own scan can find it
+    try { const r = await galleryCall('register', { sid: x.sid, txHash: x.tx }); if (r.status === 200 || (r.status >= 400 && r.status < 500 && r.status !== 429)) pendingDrop(x.sid); } catch { /* next visit */ }
+  }
+}
+const galleryLink = item => location.origin + '/gallery/' + item.id;
+
 // ───────────────────────── UI ─────────────────────────
 let root = null, statusEl = null, resultEl = null, galleryEl = null;
 function setStatus(msg, kind){ if (statusEl){ statusEl.textContent = msg; statusEl.dataset.kind = kind || ''; } }
@@ -533,13 +613,30 @@ function renderResult(){
       rows.push(['Transactions', n === 1 ? '1 · the image is already stored on-chain from an earlier try'
         : parts ? n + ' · store the image in ' + parts + (parts === 1 ? ' batch' : ' batches') + ', link the parts, then mint' + (t.resumed ? '. Some parts are already stored' : '')
         : n + ' · store the image, then mint. About a third of the gas of one big transaction']); }
-    rows.push(['Network', t.chain.name + (t.chain.testnet ? ' · testnet, free' : ' · real funds')], ['Estimated fee', fmtEth(t.feeWei) + ' · gas ' + t.gas.toLocaleString()]);
+    // Where each transaction goes, in full, so it can be compared with what the wallet shows.
+    const dest = (addr, what) => { const d = el('span', {}); d.append(el('code', { class: 'addr' }, checksum(addr)), ' · ' + what + ' · ', link(t.chain.explorer + '/address/' + addr, 'explorer ↗')); return d; };
+    if (t.kind === 'contract') rows.push(['Sends to', dest(SERIES_FACTORY, 'the ABX series factory')]);
+    else {
+      if (t.steps.some(x => x.kind !== 'mint')) rows.push(['Image goes to', dest(CHUNK_STORE, 'the ABX chunk store')]);
+      rows.push(['Mint goes to', dest(t.coll.address, 'your contract ' + t.coll.name)]);
+    }
+    rows.push(['Network', t.chain.name + ' (chain ' + t.chain.id + ')' + (t.chain.testnet ? ' · testnet, free' : ' · real funds')], ['Estimated fee', fmtEth(t.feeWei) + ' · gas ' + t.gas.toLocaleString()],
+      ['Other costs', 'None. No payment is sent with ' + (t.kind === 'artwork' && t.steps.length > 1 ? 'these transactions' : 'this transaction') + ' (value 0) and no token approval or signature is requested. You pay network gas only.']);
     if (t.balance != null && t.feeWei != null){ const low = t.balance < t.feeWei;
       rows.push(['Wallet balance', (Number(t.balance) / 1e18).toLocaleString(undefined, { maximumSignificantDigits: 3 }) + ' ' + t.chain.sym + (low ? ' · may not cover the fee' : '')]); }
     const tbl = el('table', { class: 'kv' }); rows.forEach(([k, v]) => tbl.append(el('tr', {}, el('td', {}, k), el('td', {}, v))));
     const top = el('div', { class: 'rv' }); box.append(top);
     if (t.kind === 'artwork') top.append(el('img', { class: 'thumb', alt: 'Artwork preview', src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(t.piece.svg) }));
     top.append(tbl);
+    if (t.kind === 'artwork' && galleryOffered(t.chain)){
+      // Disclosure, with a way out: minted work is listed publicly unless the artist unticks this.
+      const live = t.stage === 'review', g = el('div', { class: 'gal', id: 'galOpt' });
+      const cb = (id, on, label, set) => { const i = el('input', { type: 'checkbox', id }); i.checked = on; i.disabled = !live; i.onchange = () => { set(i.checked); saveGalleryOpt(); renderResult(); }; return el('label', { class: 'chk' }, i, ' ' + label); };
+      g.append(cb('galList', galleryOpt.list, 'Show this artwork in the public ChainPainter gallery', v => { galleryOpt.list = v; }));
+      if (galleryOpt.list) g.append(cb('galRemix', galleryOpt.remix, 'Let others remix it (also publishes the editable project)', v => { galleryOpt.remix = v; }));
+      const note = el('div', { class: 'hint' }); note.append(galleryOpt.list ? 'Once the mint confirms, its title, description, your wallet address and the on-chain image appear at ' : 'It will not be listed. The token itself is public on-chain either way. ', galleryOpt.list ? link('/gallery', 'chainpainter.app/gallery ↗') : '', galleryOpt.list ? '. The server checks the transaction on-chain first. Nothing else about you is collected.' : '');
+      g.append(note); box.append(g);
+    }
     if (t.stage === 'review') box.append(el('div', { class: 'row' },
       el('button', { class: 'primary', id: 'confirmBtn', onclick: confirmTx }, (t.kind === 'contract' ? 'Confirm & create' : 'Confirm & mint') + ' on ' + t.chain.name),
       el('button', { class: 'small', id: 'cancelBtn', onclick: () => { txState = null; renderResult(); } }, 'Cancel'),
@@ -554,6 +651,19 @@ function renderResult(){
       r.append(el('b', { class: 'ok' }, '✓ Minted. '), el('b', {}, t.piece.name), ' is #' + id + ' of ' + t.coll.name + ' · ', link(t.chain.explorer + '/address/' + t.contract, 'contract ↗'), ' · ', link(t.chain.explorer + '/tx/' + t.hash, 'transaction ↗'));
       if (t.chain.opensea) r.append(' · ', link('https://opensea.io/assets/' + t.chain.opensea + '/' + t.contract.toLowerCase() + '/' + id, 'OpenSea ↗'));
       r.append(el('div', { class: 'hint' }, (t.bytes / 1024).toFixed(1) + ' KB of SVG stored on-chain' + (t.piece.attributes ? ', with ' + JSON.parse(t.piece.attributes).length + ' traits' : '') + '. Marketplaces may take a few minutes to index. Draw the next one and mint again.'));
+      if (t.gallery){
+        const g = el('div', { class: 'gal', id: 'galResult', role: 'status' });
+        if (t.gallery.state === 'listed'){
+          const url = galleryLink(t.gallery.item), a = el('a', { href: '/gallery/' + t.gallery.item.id, target: '_blank', rel: 'noopener', id: 'galView' }, 'View it in the gallery ↗');
+          const say = el('span', { class: 'hint', id: 'galSaid' });
+          g.append(el('b', { class: 'ok' }, '✓ In the gallery. '), a, ' ',
+            el('button', { class: 'small', id: 'galShare', onclick: async () => { try { if (navigator.share){ await navigator.share({ title: t.piece.name, url }); return; } } catch (e){ if (e && e.name === 'AbortError') return; } try { await navigator.clipboard.writeText(url); say.textContent = ' Link copied'; } catch { say.textContent = ' ' + url; } } }, 'Share'), say);
+        }
+        else if (t.gallery.state === 'refused') g.append(el('span', { class: 'hint' }, 'Not added to the gallery: ' + t.gallery.msg));
+        else if (t.gallery.state === 'later') g.append(el('span', { class: 'hint' }, 'The gallery is still waiting for confirmations and will list it on its own in a few minutes. You can close this page.'));
+        else g.append(el('span', { class: 'hint' }, 'Adding it to the gallery: waiting for the network to confirm…'));
+        r.append(g);
+      }
     }
   }
   else if (t.stage === 'error') r.append(el('div', { class: 'err' }, t.msg), t.hash ? link(c.explorer + '/tx/' + t.hash, ' transaction ↗') : '');
@@ -633,9 +743,11 @@ function mount(){
   host.append(root);
   const css = document.createElement('style');
   css.textContent = '.mintbox{margin:6px 0 4px;padding:10px 10px 4px;background:rgba(0,0,0,.18);border:2px solid var(--chrome-edge)}.mintbox .head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px}.mintbox h3{font-size:14px;color:#fff;margin:0}.mintbox .dim{font-weight:400;opacity:.8;font-size:12px}.mintbox .ok{color:#9ff0c5}.mintbox .err{color:#ffb3a7;font-size:13px;margin-top:4px}.mintbox code{font:12px ui-monospace,Menlo,Consolas,monospace;background:rgba(0,0,0,.25);padding:1px 4px;color:#fff}.mintbox .status-line{font-size:12px;color:#ffd9d0;min-height:1em}.mintbox .status-line[data-kind=err]{color:#ffb3a7}.mintbox button{margin:2px 4px 2px 0}.mintbox .nets button.on{background:#fff;color:#222427;font-weight:700}.mintbox .block{margin:10px 0;padding-top:8px;border-top:1px solid rgba(255,255,255,.15)}.mintbox .row{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:4px 0}.mintbox .row.wallet{margin-top:8px;font-size:13px;color:#eceef0}.mintbox .row label{display:flex;align-items:center;gap:6px;font-size:12px;color:#eceef0;flex:1 1 280px;min-width:0;max-width:100%;white-space:nowrap}.mintbox .row input,.mintbox .row select{font-size:13px;padding:4px 6px;min-width:140px;flex:1;max-width:100%}.mintbox .row select{text-overflow:ellipsis}.mintbox .result{margin:6px 0;font-size:13px;color:#eceef0}.mintbox a{color:#bfe9ff}.mintbox .hint{font-size:12px;opacity:.9}.mintbox .foot{margin:8px 0 4px}.mintbox .dis{margin-left:auto;font-size:12px}.mintbox .review{margin:4px 0;padding:8px;background:rgba(0,0,0,.2);border:1px solid rgba(255,255,255,.25)}.mintbox .rv{display:flex;gap:10px;align-items:flex-start}.mintbox .thumb{width:84px;height:84px;object-fit:contain;background:#fff;border:2px solid var(--chrome-edge);flex:none}.mintbox table.kv{font-size:12px;border-collapse:collapse;margin:0 0 6px}.mintbox table.kv td{padding:2px 8px 2px 0;color:#eceef0;vertical-align:top;overflow-wrap:anywhere}.mintbox table.kv td:first-child{color:#d6d8dc;white-space:nowrap}.mintbox .gallery{margin:6px 0 0}.mintbox .gallery .lbl{font-size:12px;color:#eceef0;margin:0 0 4px}.mintbox .strip{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.mintbox .piece{position:relative;display:block;width:56px;height:56px;background:#fff;border:2px solid var(--chrome-edge);text-decoration:none}.mintbox .piece img{width:100%;height:100%;object-fit:contain;display:block}.mintbox .piece .noimg{display:flex;width:100%;height:100%;align-items:center;justify-content:center;color:#888}.mintbox .piece .cap{position:absolute;left:0;bottom:0;font:10px ui-monospace,Menlo,Consolas,monospace;background:rgba(0,0,0,.65);color:#fff;padding:0 3px}.mintbox .piece:hover,.mintbox .piece:focus-visible{border-color:var(--accent);outline:none}.mintbox .opts{margin:6px 0 2px;padding:8px;background:rgba(0,0,0,.15);border:1px solid rgba(255,255,255,.15)}.mintbox .opts label.col{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#eceef0;margin:0 0 8px}.mintbox .opts textarea,.mintbox .opts input{display:block;font-family:inherit;font-size:13px;line-height:1.35;padding:4px 6px;width:100%;height:auto;box-sizing:border-box;background:var(--chrome);color:var(--ink);border:2px solid var(--chrome-edge)}.mintbox .opts textarea{resize:vertical;min-height:44px}.mintbox .opts .lbl{font-size:12px;color:#eceef0;margin:0 0 4px}.mintbox .trait{display:flex;gap:6px;align-items:center;margin:0 0 4px}.mintbox .trait .tk{flex:1 1 40%}.mintbox .trait .tv{flex:1 1 60%}.mintbox .trait .x{margin:0;padding:2px 8px}.mintbox .traits{margin:0 0 8px}';
+  css.textContent += '.mintbox .gal{margin:8px 0 2px;padding:6px 8px;border:2px dashed var(--chrome-edge);display:flex;flex-direction:column;gap:4px;font-size:13px}.mintbox .gal .chk{display:flex;gap:6px;align-items:center;cursor:pointer;min-height:28px}.mintbox .gal .chk input{width:18px;height:18px;accent-color:var(--accent)}.mintbox code.addr{font-family:ui-monospace,"Courier New",monospace;font-size:12px;overflow-wrap:anywhere}body.mobile .mintbox .gal .chk{min-height:44px}';
   document.head.appendChild(css);
   render();
   CP().gasPrice = gasQuoteNow;
+  galleryStatus().then(galleryResume).catch(() => {});
   CP().onChange(() => { if (txState && txState.stage === 'review' && txState.kind === 'artwork') invalidateReview(); });   // the drawing or its name/description changed
   reconnect();
   const tn = $('tokName'); if (tn) tn.addEventListener('input', () => { const a = $('artName'); if (a && a.value !== tn.value) a.value = tn.value; });
