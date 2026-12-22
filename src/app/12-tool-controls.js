@@ -20,17 +20,18 @@ function renderPalette(){
   PALETTE.forEach(c => mk(c, ''));
   PASTELS.forEach(c => mk(c, ' pastel'));
   CUSTOM.forEach(c => {
-    const b = mk(c, ' custom'); b.title = c + ' · hold or right-click to remove';
+    const b = mk(c, ' custom'); b.title = c + ' · hold, right-click or press Delete to remove';
     let t = null;
     const remove = () => { CUSTOM = CUSTOM.filter(x => x !== c); saveCustom(); renderPalette(); toast('Removed ' + c); };
     b.addEventListener('pointerdown', () => { t = setTimeout(() => { b.dataset.held = '1'; remove(); }, 600); });
     ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, () => clearTimeout(t)));
     b.addEventListener('contextmenu', e => { e.preventDefault(); clearTimeout(t); remove(); });
+    b.addEventListener('keydown', e => { if (e.key === 'Delete' || e.key === 'Backspace'){ e.preventDefault(); remove(); } });   // the keyboard way to remove it
   });
-  const add = document.createElement('button'); add.className = 'swatch add'; add.textContent = '+'; add.title = 'Add a colour to the palette';
+  const add = document.createElement('button'); add.className = 'swatch add'; add.textContent = '+'; add.title = 'Add a colour to the palette'; add.setAttribute('aria-label', 'Add a colour to the palette');
   add.addEventListener('click', () => $('addColor').click());
   pal.appendChild(add);
-  const inp = document.createElement('input'); inp.type = 'color'; inp.id = 'addColor'; inp.value = S.color; inp.tabIndex = -1; inp.className = 'hiddenpick';
+  const inp = document.createElement('input'); inp.type = 'color'; inp.id = 'addColor'; inp.value = S.color; inp.tabIndex = -1; inp.className = 'hiddenpick'; inp.setAttribute('aria-label', 'New palette colour');
   inp.addEventListener('change', e => addSwatch(e.target.value));
   pal.appendChild(inp);
 }

@@ -203,6 +203,10 @@ const SORTS = {
   oldest: (a, b) => (a.mintedAt || Infinity) - (b.mintedAt || Infinity) || a.addedAt - b.addedAt || (a.id < b.id ? -1 : 1),
   featured: (a, b) => (b.featured === true) - (a.featured === true) || SORTS.recent(a, b),
 };
+// For the sitemap: listed mainnet artworks, newest first.
+export async function sitemapItems(ctx, max = 5000){
+  return (await allRecords(ctx, false)).filter(r => !r.hidden && CHAINS[r.chainId] && !CHAINS[r.chainId].testnet).sort(SORTS.recent).slice(0, max).map(r => ({ id: r.id, mintedAt: r.mintedAt, addedAt: r.addedAt }));
+}
 export async function list(ctx, q = {}, { admin = false } = {}){
   if (!admin){   // look after a couple of unfinished mints while we are here, at most once a minute
     const last = Number(await ctx.store.hget(K.meta, 'lastReconcile')) || 0;

@@ -1,7 +1,7 @@
 // The page for one artwork, at /gallery/<id>. Rendered on the server so that link previews (Open Graph, X cards)
 // carry the artwork's own title, artist and picture. Every value is escaped; the page runs no inline script.
 import { makeContext, requestOf, send } from './gallery.js';
-import { ApiError, getItem, ID_RE } from './_lib/gallery.js';
+import { ApiError, getItem, ID_RE, sitemapItems } from './_lib/gallery.js';
 
 export const esc = v => String(v == null ? '' : v).replace(/[&<>"'`]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '`': '&#96;' }[c]));
 export const PAGE_CSP = "default-src 'none'; img-src 'self' data:; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -17,6 +17,8 @@ const shell = ({ title, desc, url, image, card, body, robots }) => `<!doctype ht
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#5a5d62">
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(desc)}">
 ${robots ? `<meta name="robots" content="${robots}">\n` : ''}<link rel="canonical" href="${esc(url)}">
@@ -84,4 +86,11 @@ export async function handlePage(req, deps = {}){
     return { status, headers: { ...headers, 'cache-control': 'no-store' }, body: missingPage(origin, status) };
   }
 }
-export default async function handler(req, res){ send(res, await handlePage(requestOf(req)), req.method === 'HEAD'); }
+// /sitemap.xml: the two fixed pages and every listed mainnet artwork (testnet rehearsals are left out).
+export async function handleSitemap(req, deps = {}){
+  const ctx = makeContext(deps), origin = siteOrigin(ctx.env, req.headers.host), urls = [[origin + '/', null], [origin + '/gallery', null]];
+  if (ctx.store) try { for (const it of await sitemapItems(ctx)) urls.push([origin + '/gallery/' + it.id, it.mintedAt || it.addedAt]); } catch { /* the fixed pages are still worth serving */ }
+  const body = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls.map(([u, t]) => '<url><loc>' + esc(u) + '</loc>' + (t ? '<lastmod>' + new Date(t).toISOString().slice(0, 10) + '</lastmod>' : '') + '</url>').join('\n') + '\n</urlset>\n';
+  return { status: 200, headers: { 'content-type': 'application/xml; charset=utf-8', 'x-content-type-options': 'nosniff', 'cache-control': 'public, max-age=300, s-maxage=3600' }, body };
+}
+export default async function handler(req, res){ const r = requestOf(req); send(res, await (r.query && r.query.sitemap ? handleSitemap(r) : handlePage(r)), req.method === 'HEAD'); }

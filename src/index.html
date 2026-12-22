@@ -3,7 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>ChainPainter</title>
+<title>ChainPainter · Draw Animated SVGs, Mint On-Chain</title>
+<meta name="description" content="A free drawing app for wobbling, animated line art. Draw in the browser, export a tiny animated SVG, and mint it fully on-chain with ABX.">
+<link rel="canonical" href="https://www.chainpainter.app/">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#5a5d62">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ChainPainter">
+<meta property="og:title" content="ChainPainter · Draw Animated SVGs, Mint On-Chain">
+<meta property="og:description" content="A free drawing app for wobbling, animated line art. Export a tiny animated SVG and mint it fully on-chain.">
+<meta property="og:url" content="https://www.chainpainter.app/">
+<meta property="og:image" content="https://www.chainpainter.app/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ChainPainter: a wobbling line drawing on a paper canvas">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="ChainPainter · Draw Animated SVGs, Mint On-Chain">
+<meta name="twitter:description" content="A free drawing app for wobbling, animated line art. Export a tiny animated SVG and mint it fully on-chain.">
+<meta name="twitter:image" content="https://www.chainpainter.app/og.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&display=swap" rel="stylesheet">
 <script>
@@ -78,7 +95,7 @@ if (location.protocol === 'https:' && !/^(localhost|127\.0\.0\.1)$/.test(locatio
   <span class="brk"></span>
   <button id="undo" title="Undo (Ctrl/⌘ Z)">Undo</button>
   <button id="redo" title="Redo (Shift Ctrl/⌘ Z)">Redo</button>
-  <button id="help" class="fs" title="Keyboard shortcuts (?)">?</button>
+  <button id="help" class="fs" title="Shortcuts and gestures, with search (?)" aria-label="Shortcuts and gestures">?</button>
   <button id="fs" class="fs" title="Full screen (F)">⛶</button>
   <div class="pop" id="symPop" role="dialog" aria-label="Symmetry settings" hidden>
     <div class="pop-h"><b>Symmetry</b><button class="small" id="symClose" aria-label="Close symmetry settings">×</button></div>
@@ -243,7 +260,7 @@ if (location.protocol === 'https:' && !/^(localhost|127\.0\.0\.1)$/.test(locatio
   <div class="sheet-body" id="sheetBody"></div>
 </div></div>
 <div class="veil" id="veil" role="dialog" aria-modal="true" aria-labelledby="dlgMsg"><div class="dlg">
-  <p id="dlgMsg"></p><input id="dlgIn" type="text" maxlength="40">
+  <p id="dlgMsg"></p><input id="dlgIn" type="text" maxlength="40" aria-labelledby="dlgMsg">
   <div class="btns"><button id="dlgNo">Cancel</button><button class="ok" id="dlgOk">OK</button></div>
 </div></div>
 

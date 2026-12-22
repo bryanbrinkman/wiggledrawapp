@@ -102,21 +102,34 @@ function copyDialog(text, label){
   $('dlgNo').onclick = done; v.onclick = e => { if (e.target === v) done(); }; inp.onkeydown = e => { if (e.key === 'Escape') done(); };
   setTimeout(() => { inp.focus(); try { inp.setSelectionRange(0, text.length); } catch {} }, 0);
 }
-function showHelp(){
-  const groups = [
+const SHORTCUTS = [
     ['Tools', [['P', 'Pencil'], ['L', 'Line'], ['R', 'Rectangle'], ['O', 'Ellipse'], ['E', 'Eraser'], ['G', 'Fill bucket'], ['V', 'Select'], ['M', 'Move layer']]],
     ['Select tool', [['Click', 'Select a stroke (or its group)'], ['Drag', 'Marquee or lasso around strokes'], ['Shift click', 'Add to or remove from the selection'], ['Ctrl/⌘ A', 'Select all on the layer'], ['Arrows', 'Nudge 1 px (Shift: 10 px)'], ['Delete', 'Delete the selection'], ['Ctrl/⌘ D', 'Duplicate'], ['Ctrl/⌘ C / X / V', 'Copy, cut, paste'], ['Ctrl/⌘ G', 'Group (Shift: ungroup)'], ['Ctrl/⌘ ] / [', 'Bring forward / send backward'], ['Shift while dragging', 'Move straight, scale freely, rotate in 15° steps'], ['Alt while scaling', 'Scale about the centre'], ['Esc', 'Cancel, or let go of the selection']]],
     ['Drawing', [['[  ]', 'Brush size'], ['Y', 'Symmetry on / off'], ['Pinch / Ctrl+scroll', 'Zoom the canvas'], ['Ctrl/⌘ Z', 'Undo'], ['Shift Ctrl/⌘ Z', 'Redo'], ['Arrows', 'Nudge layer (Move tool)'], ['Shift Arrows', 'Nudge 10 px']]],
     ['Frames', [[', .', 'Previous / next frame (frame-by-frame)']]],
-    ['App', [['Space', 'Play / pause'], ['Ctrl/⌘ S', 'Save project'], ['F', 'Full screen'], ['?', 'This list']]],
+    ['App', [['Space', 'Play / pause'], ['Ctrl/⌘ S', 'Save project'], ['F', 'Full screen'], ['?', 'This list (it has a search box)']]],
+    ['Touch and stylus', [['Two-finger tap', 'Undo'], ['Three-finger tap', 'Redo'], ['Pinch', 'Zoom the canvas'], ['Two-finger drag', 'Pan the canvas'], ['Finger drag in pen-only mode', 'Pan, so only the stylus draws'], ['Long press a colour you added', 'Remove it from the palette (keyboard: Delete)'], ['Tab strip', 'Open a panel; tap it again or press Esc to close']]],
   ];
-  const v = $('veil'), box = v.firstElementChild, msg = $('dlgMsg');
-  box.classList.add('wide'); $('dlgIn').style.display = 'none'; $('dlgNo').style.display = 'none';
-  msg.innerHTML = '<strong>Keyboard shortcuts</strong><div class="keys">' + groups.map(([h, rows]) => `<div class="h">${h}</div>` + rows.map(([k, t]) => `<kbd>${k}</kbd><span>${t}</span>`).join('')).join('') + '</div>';
-  v.classList.add('open');
-  const done = () => { v.classList.remove('open'); box.classList.remove('wide'); $('dlgNo').style.display = ''; msg.innerHTML = ''; $('dlgOk').onclick = null; v.onclick = null; window.removeEventListener('keydown', esc, true); };
-  const esc = e => { if (e.key === 'Escape'){ e.stopPropagation(); done(); } };
-  $('dlgOk').onclick = done; v.onclick = e => { if (e.target === v) done(); }; window.addEventListener('keydown', esc, true);
-  setTimeout(() => $('dlgOk').focus(), 0);
+// The shortcut reference: every shortcut and gesture in one list, with a search box that filters as you type.
+function showHelp(){
+  openSheet('Shortcuts', body => {
+    const mk = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+    const q = mk('input', 'keysearch'); q.type = 'search'; q.id = 'keySearch'; q.placeholder = 'Search, e.g. undo or zoom'; q.setAttribute('aria-label', 'Search shortcuts'); q.autocomplete = 'off'; q.spellcheck = false; q.setAttribute('enterkeyhint', 'search');
+    const count = mk('div', 'hint'); count.id = 'keyCount'; count.setAttribute('aria-live', 'polite');
+    const list = mk('div', 'keys'); list.id = 'keyList';
+    const rows = [], heads = [];
+    for (const [h, items] of SHORTCUTS){
+      const head = mk('div', 'h', h); heads.push(head); list.append(head);
+      for (const [k, t] of items){ const kb = mk('kbd', '', k), sp = mk('span', '', t); list.append(kb, sp); rows.push({ head, kb, sp, hay: (h + ' ' + k + ' ' + t).toLowerCase() }); }
+    }
+    const apply = () => {
+      const words = q.value.toLowerCase().split(/\s+/).filter(Boolean), live = new Set(); let n = 0;
+      for (const r of rows){ const ok = words.every(w => r.hay.includes(w)); r.kb.hidden = r.sp.hidden = !ok; if (ok){ n++; live.add(r.head); } }
+      for (const h of heads) h.hidden = !live.has(h);
+      count.textContent = !words.length ? rows.length + ' shortcuts and gestures' : n ? n + ' of ' + rows.length + ' match' : 'Nothing matches “' + q.value.trim() + '”. Try a tool name, or an action such as undo.';
+    };
+    q.addEventListener('input', apply); body.append(q, count, list); apply();
+    setTimeout(() => q.focus({ preventScroll: true }), 30);
+  });
 }
 $('help').addEventListener('click', showHelp);

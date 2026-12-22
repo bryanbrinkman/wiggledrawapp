@@ -8,6 +8,7 @@ import { rpcClient, ensName } from './_lib/chain.js';
 import { ApiError, rateLimit, createSession, register, reconcile, list, getItem, getImage, getThumb, getSource, admin, isAdmin } from './_lib/gallery.js';
 
 const SITE_ORIGINS = ['https://www.chainpainter.app', 'https://chainpainter.app', 'https://chainpainter.vercel.app'];
+const MAX_BODY = 1_400_000;   // a project source (700 KB) plus a preview picture (560 KB as base64) fits; nothing legitimate is bigger
 const BASE = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; frame-ancestors 'none'" };
 const json = (status, body, cache = 'no-store') => ({ status, headers: { ...BASE, 'content-type': 'application/json; charset=utf-8', 'cache-control': cache }, body: JSON.stringify(body) });
 const READ_CACHE = 'public, max-age=10, s-maxage=20, stale-while-revalidate=120';
@@ -53,6 +54,8 @@ export async function handle(req, deps = {}){
     }
     if (req.method !== 'POST') throw new ApiError(405, 'method', 'Method not allowed.');
     if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) throw new ApiError(415, 'json_only', 'Send JSON.');
+    const sent = Math.max(Number(req.headers['content-length']) || 0, typeof req.body === 'string' || Buffer.isBuffer(req.body) ? req.body.length : 0);
+    if (sent > MAX_BODY) throw new ApiError(413, 'too_large', 'That request is too large.');
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : Buffer.isBuffer(req.body) ? JSON.parse(req.body.toString('utf8') || '{}') : (req.body || {});
     if (op === 'admin'){
       if (!authed){ await rateLimit(ctx, 'admin', who, 10, 3600); throw new ApiError(401, 'unauthorized', 'Not allowed.'); }

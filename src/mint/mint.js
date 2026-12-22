@@ -203,7 +203,7 @@ const collsHere = () => loadColls().filter(c => c.chain === CP().chain());
 // ───────────────────────── wallet (EIP-1193 + EIP-6963) ─────────────────────────
 const providers = [];
 window.addEventListener('eip6963:announceProvider', e => { if (!providers.some(p => p.info.uuid === e.detail.info.uuid)) providers.push(e.detail); render(); reconnect(); });
-window.dispatchEvent(new Event('eip6963:requestProvider'));
+// Wallets are asked to announce themselves from mount(), once the panel exists: many answer on the spot.
 let eth = null, account = null, chainId = null, busy = false, txState = null;
 const rpc = (method, params = []) => eth.request({ method, params });
 const call = (to, data) => rpc('eth_call', [{ to, data }, 'latest']);
@@ -748,6 +748,7 @@ function mount(){
   render();
   CP().gasPrice = gasQuoteNow;
   galleryStatus().then(galleryResume).catch(() => {});
+  window.dispatchEvent(new Event('eip6963:requestProvider'));
   CP().onChange(() => { if (txState && txState.stage === 'review' && txState.kind === 'artwork') invalidateReview(); });   // the drawing or its name/description changed
   reconnect();
   const tn = $('tokName'); if (tn) tn.addEventListener('input', () => { const a = $('artName'); if (a && a.value !== tn.value) a.value = tn.value; });

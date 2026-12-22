@@ -55,8 +55,8 @@ test('phone, portrait: fixed shell, canvas maximised, bottom toolbar, 44 px targ
     // symmetry popover and a dialog fit too
     await page.click('#symBtn'); const pop = await page.$eval('#symPop', p => { const r = p.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; });
     assert.ok(pop[0] >= 0 && pop[2] <= 390 && pop[1] >= 0 && pop[3] <= m.tools[1] + 1); assert.deepEqual((await metrics(page)).small, []); await page.click('#symClose');
-    await page.click('#help'); const dlg = await page.$eval('#veil .dlg', d => { const r = d.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; });
-    assert.ok(dlg[0] >= 0 && dlg[1] >= 0 && dlg[2] <= 390 && dlg[3] <= 780, 'the shortcuts dialog fits the screen'); await page.click('#dlgOk');
+    await page.click('#help'); await page.waitForSelector('#sheet.open'); const dlg = await page.$eval('#sheet .dlg', d => { const r = d.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; });
+    assert.ok(dlg[0] >= 0 && dlg[1] >= 0 && dlg[2] <= 390 && dlg[3] <= 780, 'the shortcuts sheet fits the screen'); await page.click('#sheetClose');
     assert.deepEqual(page.errors, []);
   } finally { await page.closeAll(); }
 });
