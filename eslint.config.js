@@ -1,0 +1,15 @@
+// Lint setup with no plugins (built-in rules only). The editor is concatenated into one scope, so the built
+// bundles in .build/ are what gets checked for undefined names; the library modules are checked as modules.
+const browser = Object.fromEntries(['window', 'document', 'navigator', 'location', 'history', 'localStorage', 'sessionStorage', 'indexedDB', 'performance', 'console', 'fetch', 'crypto', 'URL', 'URLSearchParams', 'Blob', 'File', 'FileReader', 'Image', 'Path2D', 'TextEncoder', 'TextDecoder', 'CompressionStream', 'DecompressionStream', 'Response', 'Request', 'Headers', 'AbortController', 'ClipboardItem', 'DOMParser', 'XMLSerializer', 'IntersectionObserver', 'ResizeObserver', 'MutationObserver', 'PointerEvent', 'Event', 'CustomEvent', 'HTMLCanvasElement', 'HTMLElement', 'requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'matchMedia', 'getComputedStyle', 'atob', 'btoa', 'alert', 'confirm', 'prompt', 'structuredClone', 'queueMicrotask', 'devicePixelRatio', 'innerWidth', 'innerHeight', 'scrollTo', 'BigInt', 'WeakMap', 'WeakSet', 'Intl', 'OffscreenCanvas', 'createImageBitmap', 'Worker'].map(n => [n, 'readonly']));
+const node = Object.fromEntries(['process', 'console', 'fetch', 'URL', 'URLSearchParams', 'Buffer', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'TextEncoder', 'TextDecoder', 'AbortController', 'crypto', 'Response', 'Request', 'Headers', 'BigInt', 'structuredClone', 'performance', 'atob', 'btoa', 'Blob'].map(n => [n, 'readonly']));
+const rules = {
+  'no-undef': 'error', 'no-unused-vars': ['warn', { args: 'none', caughtErrors: 'none', varsIgnorePattern: '^_' }], 'no-redeclare': 'error', 'no-dupe-keys': 'error', 'no-unreachable': 'error',
+  'no-const-assign': 'error', 'no-func-assign': 'error', 'no-import-assign': 'error', 'no-self-assign': 'error', 'use-isnan': 'error', 'valid-typeof': 'error', 'no-dupe-args': 'error',
+  'no-dupe-class-members': 'error', 'no-cond-assign': ['error', 'except-parens'], 'no-fallthrough': 'error', 'no-unsafe-negation': 'error', 'no-sparse-arrays': 'error', 'eqeqeq': ['error', 'always', { null: 'ignore' }],
+};
+export default [
+  { ignores: ['index.html', 'node_modules/**', 'tests/fixtures/*.svg', 'src/app/**', 'src/mint/**', 'src/gallery/**'] },
+  { files: ['.build/*.js'], languageOptions: { ecmaVersion: 2023, sourceType: 'script', globals: browser }, rules: { ...rules, 'no-unused-vars': 'off' } },
+  { files: ['src/lib/**/*.js'], languageOptions: { ecmaVersion: 2023, sourceType: 'module', globals: { ...browser, ...node } }, rules },
+  { files: ['scripts/**', 'tests/**', 'api/**', 'eslint.config.js'], languageOptions: { ecmaVersion: 2023, sourceType: 'module', globals: { ...node, window: 'readonly', document: 'readonly', localStorage: 'readonly', sessionStorage: 'readonly', location: 'readonly', navigator: 'readonly', getComputedStyle: 'readonly', Image: 'readonly', DOMParser: 'readonly', XMLSerializer: 'readonly', PointerEvent: 'readonly', Event: 'readonly', HTMLCanvasElement: 'readonly', EventTarget: 'readonly', requestAnimationFrame: 'readonly', indexedDB: 'readonly' } }, rules },
+];

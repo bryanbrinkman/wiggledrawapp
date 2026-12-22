@@ -43,3 +43,27 @@ export async function stroke(page, pts, opts = {}){
   await page.mouse.up(); await page.waitForTimeout(opts.wait ?? 120);
 }
 export const svgOf = page => page.evaluate(() => window.ChainPainter.svg());
+
+// Pixel comparison of the editor canvas against the exported SVG, frame by frame. Returns the smallest share of
+// pixels (in percent) that differ by more than a visible amount: the frame on screen should match one export frame.
+export const parity = page => page.evaluate(async () => {
+  const cv = document.getElementById('c'), { w, h } = window.ChainPainter.size();
+  window.__cp.draw();
+  const grab = src => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.drawImage(src, 0, 0, w, h); return x.getImageData(0, 0, w, h).data; };
+  const a = grab(cv), doc = new DOMParser().parseFromString(window.ChainPainter.svg(), 'image/svg+xml');
+  const groups = [...doc.documentElement.children].filter(e => e.tagName === 'g' && e.querySelector(':scope > animate'));
+  const render = async () => { const img = new Image(); await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error('export did not load as an image')); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(doc)); }); return grab(img); };
+  const diff = d => { let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - d[i]) + Math.abs(a[i + 1] - d[i + 1]) + Math.abs(a[i + 2] - d[i + 2]) > 120) n++; return n / (w * h) * 100; };
+  if (!groups.length) return +diff(await render()).toFixed(3);
+  let best = 100;
+  for (let f = 0; f < groups.length; f++){
+    groups.forEach((g, i) => { g.querySelector(':scope > animate')?.remove(); if (i === f) g.removeAttribute('display'); else g.setAttribute('display', 'none'); });
+    best = Math.min(best, diff(await render()));
+  }
+  return +best.toFixed(3);
+});
+export const pause = async page => { if (await page.evaluate(() => window.__cp.S.playing)) await page.click('#play'); await page.waitForTimeout(60); };
+export const strokeCount = page => page.evaluate(() => window.ChainPainter.strokes());
+// Sets a range or colour input the way a person would: live "input" events, then "change" on release.
+export const setInput = (page, sel, value) => page.evaluate(([sel, value]) => { const i = document.querySelector(sel); i.value = value; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); }, [sel, value]);
+export const FREEZE = { fn: () => { window.__cpFreeze = true; } };

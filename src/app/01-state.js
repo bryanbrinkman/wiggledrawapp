@@ -1,7 +1,8 @@
 // ---------- state ----------
+// The document (what is saved, shared and exported) lives in S, next to a little editor state (tool, colour, playhead).
 const S = {
   w: 512, h: 512, bg: '#fbfaf3', color: '#161616', size: 6, tool: 'pen',
-  amp: 2, fps: 8, frames: 3, playing: true, seed: (Math.random() * 1e9) | 0,
+  amp: 2, fps: 8, frames: 3, playing: true, seed: newSeed(),
   layers: [], active: 0, name: 'untitled', desc: '',
   abxChain: 'ethereum',
   anim: false, cur: 0, // frame-by-frame mode and the frame being edited
@@ -12,43 +13,60 @@ const PASTELS = ['#ffc9a3','#e0708c','#60c2d8','#78d8a4','#e8bd4a','#f2efe2'];
 const $ = id => document.getElementById(id);
 const TAGLINE = 'Draw Animated SVGs - Mint On-Chain';
 let viewing = false; // true while showing a shared link (read-only)
-function newLayer(name){ return { name, visible: true, strokes: [], ops: [], redo: [] }; }
-// Undo history per layer: an op is either a stroke (always the last one in L.strokes) or a move of the whole layer.
-// f == null moves the whole layer; a frame index moves only what is visible on that frame.
+const layer = () => S.layers[S.active];
+const moveFrame = () => S.anim ? S.cur : null;
+function totalStrokes(){ return countStrokes(S); }
+
+// Strokes are never edited once they are in a layer: a change makes a new stroke object. History, the path cache
+// and selection all rely on that. Tests set window.__cpFreeze so that breaking the rule throws instead of quietly
+// corrupting undo.
+const FREEZE = !!window.__cpFreeze;
+function freezeDoc(){
+  for (const L of S.layers) for (const st of L.strokes) if (!Object.isFrozen(st)){
+    Object.freeze(st.pts); if (st.holes) Object.freeze(st.holes); if (st.sym) Object.freeze(st.sym); if (st.pw) Object.freeze(st.pw); Object.freeze(st);
+  }
+}
+
+// ---------- history ----------
+// One list of document states for the whole project (see lib/history.js). Every finished change calls
+// invalidate(), which records a state; a drag or a slider counts once, when it ends.
+const hist = new History(200);
+let lastMerge = null;
+function commit(merge){
+  if (FREEZE) freezeDoc();
+  const now = Date.now();
+  // A run of small steps of the same kind (arrow-key nudges) within a moment of each other is one undo step.
+  if (merge && lastMerge && lastMerge.tag === merge && now - lastMerge.at < 800) hist.amend(S); else hist.commit(S);
+  lastMerge = merge ? { tag: merge, at: now } : null;
+  syncHistoryButtons();
+}
+function resetHistory(){ if (FREEZE) freezeDoc(); hist.reset(S); lastMerge = null; syncHistoryButtons(); }
+function syncHistoryButtons(){ $('undo').disabled = !hist.canUndo; $('redo').disabled = !hist.canRedo; }
+// A finished, undoable change to the document.
+function invalidate(merge){ touch(); commit(merge); updateStat(); autosave(); }
+// The document was replaced wholesale (undo, redo): redraw and save, but add nothing to history.
+function refresh(){ touch(); updateStat(); autosave(); }
+function stepHistory(snap){
+  if (!snap) return;
+  const resized = snap.w !== S.w || snap.h !== S.h;
+  restoreState(S, snap); lastMerge = null;
+  clearSelection(true);
+  syncControls(resized); refresh(); syncHistoryButtons(); draw();
+}
+let clearSelection = () => {};   // replaced by the selection tool once it is set up
+const undoDoc = () => stepHistory(hist.undo());
+const redoDoc = () => stepHistory(hist.redo());
+
+// Move everything on a layer. f == null moves the whole layer; a frame index moves only what shows on that frame.
 function translateLayer(L, dx, dy, f){
   if (!dx && !dy) return;
-  const mv = pts => pts.map(([x, y]) => [x + dx, y + dy]);
-  L.strokes.forEach(st => { if (f != null && !inFrame(st, f)) return; st.pts = mv(st.pts); if (st.holes) st.holes = st.holes.map(mv); });
-}
-const moveFrame = () => S.anim ? S.cur : null;
-function undo(L){
-  const op = L.ops.pop(); if (!op) return;
-  if (op.t === 'stroke'){ const st = L.strokes.pop(); if (st) op.st = st; }
-  else if (op.t === 'insert') op.st = L.strokes.splice(op.idx, 1)[0];
-  else if (op.t === 'recolor') L.strokes[op.idx].color = op.from;
-  else translateLayer(L, -op.dx, -op.dy, op.f);
-  L.redo.push(op);
-}
-function redo(L){
-  const op = L.redo.pop(); if (!op) return;
-  if (op.t === 'stroke'){ if (op.st) L.strokes.push(op.st); }
-  else if (op.t === 'insert'){ if (op.st) L.strokes.splice(op.idx, 0, op.st); }
-  else if (op.t === 'recolor') L.strokes[op.idx].color = op.to;
-  else translateLayer(L, op.dx, op.dy, op.f);
-  L.ops.push(op);
-}
-// Consecutive nudges within a short window merge into one undo step.
-function recordMove(L, dx, dy){
-  const last = L.ops[L.ops.length - 1], now = Date.now();
-  const f = moveFrame();
-  if (last && last.t === 'move' && last.f === f && now - last.at < 800){ last.dx += dx; last.dy += dy; last.at = now; }
-  else L.ops.push({ t: 'move', dx, dy, f, at: now });
-  L.redo = [];
+  const T = mTranslate(dx, dy);
+  L.strokes = L.strokes.map(st => (f != null && !inFrame(st, f)) ? st : transformStroke(st, T));
+  touch();
 }
 function moveLayer(dx, dy){
   const L = layer();
   if (!L.visible){ toast('This layer is hidden'); return; }
   if (!L.strokes.length){ toast('Nothing on this layer to move'); return; }
-  translateLayer(L, dx, dy, moveFrame()); recordMove(L, dx, dy); invalidate(); draw();
+  translateLayer(L, dx, dy, moveFrame()); invalidate('nudge'); draw();
 }
-function layer(){ return S.layers[S.active]; }

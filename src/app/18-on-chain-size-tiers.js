@@ -48,33 +48,16 @@ function updateBudget(svg){
     if (entered) toast('Over 48 KB: minting this takes ' + plan.tx + ' transactions, ' + priceText(plan.gas, q) + (q ? '' : '. Connect a wallet to see the price') + '. Fit to 48 KB brings it back to two.');
   });
 }
-function renderFitBtn(){ $('fit').textContent = fitBackup ? 'Undo fit' : 'Fit to 48 KB'; $('fit').style.display = fitBackup ? 'inline-block' : ''; }
-function snapshot(){ return JSON.stringify({ frames: S.frames, layers: S.layers.map(L => L.strokes) }); }
-function restoreSnapshot(json){
-  const o = JSON.parse(json); S.frames = o.frames; S.layers.forEach((L, i) => { L.strokes = o.layers[i] || L.strokes; });
-  $('frames').value = S.frames; $('framesOut').value = S.frames;
-}
-// Re-simplify freehand strokes with a growing tolerance, then drop to 2 frames, until the token URI fits.
+// Size of a candidate document that is not the live one (so nothing is cached for it).
+const sizeOfDoc = d => utf8(buildSVG(d, (st, L) => framePaths(st, st.j, layerAmp(L, d), d.seed, d.frames))).length;
+// Simplify freehand strokes with a growing tolerance (and drop wobble frames) until the SVG fits. One undo step.
 async function fitToBudget(){
-  if (fitBackup){ fitting = true; restoreSnapshot(fitBackup); fitBackup = null; fitting = false; invalidate(); draw(); toast('Fit undone'); return; }
   const before = budgetBytes();
   if (before <= BUDGET){ toast('Already under 48 KB'); return; }
-  if (!(await ask('Simplify strokes until the SVG is under 48 KB? You can undo this until you draw again.'))) return;
-  const backup = snapshot();
-  const strokes = S.layers.flatMap(L => L.strokes.filter(st => !st.closed || st.fill));
-  // Gentle simplification first, then one frame at a time, then heavier simplification as a last resort.
-  const steps = [2, 3, 4, 6, 'frame', 'frame', 'frame', 8, 12];
-  let n = before;
-  for (const step of steps){
-    if (step === 'frame'){ if (S.frames <= 2) continue; S.frames--; $('frames').value = S.frames; $('framesOut').value = S.frames; }
-    else strokes.forEach(st => {
-      if (st.fill){ st.pts = simplifyClosed(st.pts, step); if (st.holes) st.holes = st.holes.map(h => simplifyClosed(h, step)).filter(h => h.length >= 3); }
-      else st.pts = simplify(st.pts, step);
-    });
-    n = budgetBytes(); if (n <= BUDGET) break;
-  }
-  fitting = true; fitBackup = backup; invalidate(); fitting = false; renderFitBtn(); draw();
-  toast(n <= BUDGET ? 'Fits: ' + fmtKB(before) + ' → ' + fmtKB(n) : 'Still ' + fmtKB(n) + ' after simplifying — remove some strokes or layers');
+  if (!(await ask('Simplify strokes until the SVG is under 48 KB? Undo brings the original back.'))) return;
+  const best = optimizeDoc(S, BUDGET, sizeOfDoc);
+  if (best.doc !== S){ S.layers = best.doc.layers; S.frames = best.doc.frames; S.cur = Math.min(S.cur, S.frames - 1); syncControls(false); invalidate(); draw(); }
+  toast(best.bytes <= BUDGET ? 'Fits: ' + fmtKB(before) + ' → ' + fmtKB(best.bytes) + '. Undo to revert' : 'Still ' + fmtKB(best.bytes) + ' after simplifying. Remove some strokes or layers');
 }
 $('fit').addEventListener('click', fitToBudget);
 const abxDesc = () => $('tokDesc').value.trim() || 'Drawn with ChainPainter';

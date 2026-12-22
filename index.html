@@ -394,80 +394,396 @@ button:disabled{opacity:.45;cursor:default;transform:none;box-shadow:var(--shado
 <script>
 (() => {
 'use strict';
-// ---------- state ----------
-const S = {
-  w: 512, h: 512, bg: '#fbfaf3', color: '#161616', size: 6, tool: 'pen',
-  amp: 2, fps: 8, frames: 3, playing: true, seed: (Math.random() * 1e9) | 0,
-  layers: [], active: 0, name: 'untitled', desc: '',
-  abxChain: 'ethereum',
-  anim: false, cur: 0, // frame-by-frame mode and the frame being edited
-};
-const PALETTE = ['#161616','#ffffff','#7a7a7a','#c3c3c3','#ff2a2a','#ff8a00','#ffe600','#2fd12f','#00b7a5','#1f6bff','#7a2bff','#ff3fb3','#7a3b00'];
-// Brinkman pastels: hidden until you press B or tap the secret spot beside the credit link.
-const PASTELS = ['#ffc9a3','#e0708c','#60c2d8','#78d8a4','#e8bd4a','#f2efe2'];
-const $ = id => document.getElementById(id);
-const TAGLINE = 'Draw Animated SVGs - Mint On-Chain';
-let viewing = false; // true while showing a shared link (read-only)
-function newLayer(name){ return { name, visible: true, strokes: [], ops: [], redo: [] }; }
-// Undo history per layer: an op is either a stroke (always the last one in L.strokes) or a move of the whole layer.
-// f == null moves the whole layer; a frame index moves only what is visible on that frame.
-function translateLayer(L, dx, dy, f){
-  if (!dx && !dy) return;
-  const mv = pts => pts.map(([x, y]) => [x + dx, y + dy]);
-  L.strokes.forEach(st => { if (f != null && !inFrame(st, f)) return; st.pts = mv(st.pts); if (st.holes) st.holes = st.holes.map(mv); });
+// ── src/lib/doc.js ──
+// The document model: what a project is, how it is validated when it comes from outside (a file, a share link,
+// browser storage) and how older formats are brought forward.
+//
+// Format versions
+//   1  "wiggle-paint" projects (the app's first name). Same shape as v2.
+//   2  { app:'chainpainter', v:2, w, h, bg, amp, fps, frames, seed, anim, cur, layers:[{ name, visible, strokes, amp?, glitch?, opacity? }] }
+//      A stroke's wobble was seeded by its position (layer index, stroke index).
+//   3  Adds per-stroke fields: j (stable wobble seed), sym (symmetry copies), pw (pen pressure), g (group),
+//      k (same element across frames); per-layer locked; and brush (tool settings saved with the project).
+//      Migration from v2 sets j to the value the position formula gave, so old drawings wobble exactly as before.
+const DOC_VERSION = 3;
+const MAX_FRAMES = 12, MIN_FRAMES = 2;
+const CHAINS_ALLOWED = ['ethereum', 'base', 'arbitrum', 'base-sepolia', 'sepolia'];
+
+const inFrame = (st, f) => st.f === undefined || st.f === f;
+// Effective wiggle amount for a layer: its own override, else the document's Amount.
+const layerAmp = (L, doc) => (L && typeof L.amp === 'number') ? L.amp : doc.amp;
+// Layer opacity: undefined means fully opaque. The layer is composited as a whole, so overlapping strokes do not darken each other.
+const layerAlpha = L => (L && typeof L.opacity === 'number') ? Math.max(0.05, Math.min(1, L.opacity)) : 1;
+const alphaAttr = a => String(+a.toFixed(2)).replace(/^0\./, '.');
+const newLayer = name => ({ name, visible: true, strokes: [] });
+const newSeed = () => (Math.random() * 0x7fffffff) | 0;
+const legacyKey = (li, i) => li * 100000 + i;
+
+const COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+const safeColor = (c, fallback) => (typeof c === 'string' && COLOR.test(c)) ? c.toLowerCase() : fallback;
+const num = (v, lo, hi, fallback) => (typeof v === 'number' && Number.isFinite(v)) ? Math.max(lo, Math.min(hi, v)) : fallback;
+const int = (v, lo, hi, fallback) => Math.round(num(v, lo, hi, fallback));
+const text = (v, max) => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, max) : '';
+const LIM = { strokes: 20000, points: 5000, coord: 20000, layers: 64, holes: 64, sym: 64 };
+
+function cleanPts(a){
+  if (!Array.isArray(a)) return null;
+  const out = [];
+  for (const p of a.slice(0, LIM.points)){ if (!Array.isArray(p)) return null; const x = num(p[0], -LIM.coord, LIM.coord, NaN), y = num(p[1], -LIM.coord, LIM.coord, NaN); if (Number.isNaN(x) || Number.isNaN(y)) return null; out.push([x, y]); }
+  return out.length ? out : null;
 }
-const moveFrame = () => S.anim ? S.cur : null;
-function undo(L){
-  const op = L.ops.pop(); if (!op) return;
-  if (op.t === 'stroke'){ const st = L.strokes.pop(); if (st) op.st = st; }
-  else if (op.t === 'insert') op.st = L.strokes.splice(op.idx, 1)[0];
-  else if (op.t === 'recolor') L.strokes[op.idx].color = op.from;
-  else translateLayer(L, -op.dx, -op.dy, op.f);
-  L.redo.push(op);
+// Returns a clean stroke, or null if it cannot be drawn. Nothing from outside reaches the SVG except through here:
+// colours are checked against a strict pattern because they are written into the export as attribute values.
+function cleanStroke(s, frames, key){
+  if (!s || typeof s !== 'object') return null;
+  const pts = cleanPts(s.pts); if (!pts) return null;
+  const st = { color: safeColor(s.color, '#161616'), size: Math.round(num(s.size, 0.5, 400, 6) * 2) / 2, pts, closed: !!s.closed, sharp: !!s.sharp };
+  if (s.erase) st.erase = true;
+  if (s.fill){ st.fill = true; if (pts.length < 3) return null; if (Array.isArray(s.holes)){ const hs = s.holes.slice(0, LIM.holes).map(cleanPts).filter(h => h && h.length >= 3); if (hs.length) st.holes = hs; } }
+  if (Number.isInteger(s.f) && s.f >= 0 && s.f < frames) st.f = s.f;
+  st.j = Number.isInteger(s.j) ? s.j : key;
+  if (!s.fill && Array.isArray(s.pw) && s.pw.length === pts.length && s.pw.every(v => typeof v === 'number' && Number.isFinite(v))) st.pw = s.pw.map(v => Math.round(Math.max(0.1, Math.min(2, v)) * 100) / 100);
+  if (Array.isArray(s.sym)){ const ms = s.sym.slice(0, LIM.sym).filter(m => Array.isArray(m) && m.length === 6 && m.every(v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e6)).map(m => m.map(v => Math.round(v * 1e6) / 1e6)); if (ms.length) st.sym = ms; }
+  if (Number.isInteger(s.g) && s.g > 0) st.g = s.g;
+  if (Number.isInteger(s.k) && s.k > 0) st.k = s.k;
+  return st;
 }
-function redo(L){
-  const op = L.redo.pop(); if (!op) return;
-  if (op.t === 'stroke'){ if (op.st) L.strokes.push(op.st); }
-  else if (op.t === 'insert'){ if (op.st) L.strokes.splice(op.idx, 0, op.st); }
-  else if (op.t === 'recolor') L.strokes[op.idx].color = op.to;
-  else translateLayer(L, op.dx, op.dy, op.f);
-  L.ops.push(op);
+// Validates and migrates anything that claims to be a project. Throws for things that are not projects at all;
+// repairs or drops individual bad parts otherwise. The result is a fresh v3 document that shares nothing with the input.
+function cleanProject(obj){
+  if (!obj || typeof obj !== 'object' || !['chainpainter', 'wiggle-paint'].includes(obj.app) || !Array.isArray(obj.layers)) throw new Error('Not a ChainPainter project');
+  const v = Number.isInteger(obj.v) ? obj.v : 1;
+  if (v > DOC_VERSION) throw new Error('This project was saved by a newer ChainPainter. Reload the page to update, then open it again.');
+  const frames = int(obj.frames, MIN_FRAMES, MAX_FRAMES, 3);
+  const doc = {
+    app: 'chainpainter', v: DOC_VERSION,
+    name: text(obj.name, 80).replace(/[^\w\- ]+/g, '').slice(0, 40).trim() || 'untitled', desc: text(obj.desc, 500),
+    w: int(obj.w, 16, 4096, 512), h: int(obj.h, 16, 4096, 512), bg: safeColor(obj.bg, '#fbfaf3'),
+    amp: num(obj.amp, 0, 8, 2), fps: int(obj.fps, 2, 16, 8), frames, seed: Number.isInteger(obj.seed) ? obj.seed : newSeed(),
+    anim: !!obj.anim, cur: int(obj.cur, 0, frames - 1, 0),
+    abxChain: CHAINS_ALLOWED.includes(obj.abxChain) ? obj.abxChain : 'ethereum',
+  };
+  let total = 0;
+  doc.layers = obj.layers.slice(0, LIM.layers).map((L, li) => {
+    L = L && typeof L === 'object' ? L : {};
+    const out = { name: text(L.name, 24).trim() || 'Layer ' + (li + 1), visible: L.visible !== false, strokes: [] };
+    if (L.locked) out.locked = true;
+    if (typeof L.amp === 'number' && Number.isFinite(L.amp)) out.amp = num(L.amp, 0, 8, 2);
+    if (L.glitch) out.glitch = true;
+    if (typeof L.opacity === 'number' && L.opacity > 0 && L.opacity < 1) out.opacity = Math.max(0.05, L.opacity);
+    (Array.isArray(L.strokes) ? L.strokes : []).forEach((s, i) => { if (total >= LIM.strokes) return; const st = cleanStroke(s, frames, legacyKey(li, i)); if (st){ out.strokes.push(st); total++; } });
+    return out;
+  });
+  if (!doc.layers.length) doc.layers = [newLayer('Layer 1')];
+  doc.active = int(obj.active, 0, doc.layers.length - 1, doc.layers.length - 1);
+  if (obj.brush && typeof obj.brush === 'object') doc.brush = cleanBrush(obj.brush);
+  return doc;
 }
-// Consecutive nudges within a short window merge into one undo step.
-function recordMove(L, dx, dy){
-  const last = L.ops[L.ops.length - 1], now = Date.now();
-  const f = moveFrame();
-  if (last && last.t === 'move' && last.f === f && now - last.at < 800){ last.dx += dx; last.dy += dy; last.at = now; }
-  else L.ops.push({ t: 'move', dx, dy, f, at: now });
-  L.redo = [];
+function cleanBrush(b){
+  const out = {};
+  if (typeof b.tool === 'string' && /^[a-z]{2,10}$/.test(b.tool)) out.tool = b.tool;
+  const c = safeColor(b.color, null); if (c) out.color = c;
+  if (typeof b.size === 'number') out.size = int(b.size, 1, 40, 6);
+  if (b.sym && typeof b.sym === 'object') out.sym = { mode: typeof b.sym.mode === 'string' ? b.sym.mode.slice(0, 10) : 'off', n: int(b.sym.n, 2, 16, 6), cx: num(b.sym.cx, -LIM.coord, LIM.coord, null), cy: num(b.sym.cy, -LIM.coord, LIM.coord, null), guides: b.sym.guides !== false };
+  return out;
 }
-function moveLayer(dx, dy){
-  const L = layer();
-  if (!L.visible){ toast('This layer is hidden'); return; }
-  if (!L.strokes.length){ toast('Nothing on this layer to move'); return; }
-  translateLayer(L, dx, dy, moveFrame()); recordMove(L, dx, dy); invalidate(); draw();
+// What gets written to a file, a share link or storage. `brush` is optional editor state that travels with the project.
+function serializeDoc(S, brush){
+  return {
+    app: 'chainpainter', v: DOC_VERSION, name: S.name, desc: S.desc, abxChain: S.abxChain, anim: S.anim, cur: S.cur, w: S.w, h: S.h, bg: S.bg,
+    amp: S.amp, fps: S.fps, frames: S.frames, seed: S.seed, active: S.active,
+    layers: S.layers.map(L => ({ name: L.name, visible: L.visible, ...(L.locked ? { locked: true } : {}), strokes: L.strokes,
+      ...(typeof L.amp === 'number' ? { amp: L.amp } : {}), ...(L.glitch ? { glitch: true } : {}), ...(layerAlpha(L) < 1 ? { opacity: layerAlpha(L) } : {}) })),
+    ...(brush ? { brush } : {}),
+  };
 }
-function layer(){ return S.layers[S.active]; }
-// ---------- deterministic jitter (same in preview and export) ----------
-function rand(seed){ // mulberry32
+const countStrokes = doc => doc.layers.reduce((n, L) => n + L.strokes.length, 0);
+// ── src/lib/geom.js ──
+// 2D affine helpers. A matrix is [a, b, c, d, e, f] in SVG order: x' = a·x + c·y + e, y' = b·x + d·y + f.
+const M_ID = [1, 0, 0, 1, 0, 0];
+const mMul = (m, n) => [   // m ∘ n: apply n first, then m
+  m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
+  m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+  m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+const mDet = m => m[0] * m[3] - m[1] * m[2];
+function mInv(m){
+  const d = mDet(m); if (!d) return M_ID.slice();
+  return [m[3] / d, -m[1] / d, -m[2] / d, m[0] / d, (m[2] * m[5] - m[3] * m[4]) / d, (m[1] * m[4] - m[0] * m[5]) / d];
+}
+const mApply = (m, p) => [m[0] * p[0] + m[2] * p[1] + m[4], m[1] * p[0] + m[3] * p[1] + m[5]];
+const mTranslate = (dx, dy) => [1, 0, 0, 1, dx, dy];
+function mRotate(theta, cx = 0, cy = 0){   // radians, counter-clockwise in a y-down space means clockwise on screen
+  const c = Math.cos(theta), s = Math.sin(theta);
+  return [c, s, -s, c, cx - c * cx + s * cy, cy - s * cx - c * cy];
+}
+const mScale = (sx, sy, cx = 0, cy = 0) => [sx, 0, 0, sy, cx - sx * cx, cy - sy * cy];
+function mReflect(angle, cx = 0, cy = 0){   // mirror across the line through (cx, cy) at `angle` radians
+  const c = Math.cos(2 * angle), s = Math.sin(2 * angle);
+  return [c, s, s, -c, cx - c * cx - s * cy, cy - s * cx + c * cy];
+}
+const tidy = v => { const r = Math.round(v * 1e6) / 1e6; return Object.is(r, -0) ? 0 : r; };
+const mRound = m => m.map(tidy);
+const mIsIdentity = m => m.every((v, i) => Math.abs(v - M_ID[i]) < 1e-9);
+const mEqual = (m, n, eps = 1e-6) => m.every((v, i) => Math.abs(v - n[i]) <= eps);
+// Uniform scale + rotation/reflection + translation: stroke widths survive it unchanged in shape.
+const mIsSimilarity = (m, eps = 1e-6) => Math.abs(m[0] * m[2] + m[1] * m[3]) < eps && Math.abs(m[0] * m[0] + m[1] * m[1] - m[2] * m[2] - m[3] * m[3]) < eps;
+const mIsIsometry = (m, eps = 1e-6) => mIsSimilarity(m, eps) && Math.abs(Math.abs(mDet(m)) - 1) < eps;
+const mScaleFactor = m => Math.sqrt(Math.abs(mDet(m)));
+// T ∘ m ∘ T⁻¹: the same symmetry expressed after the drawing has been transformed by T.
+const mConj = (T, m) => mMul(mMul(T, m), mInv(T));
+
+// Shortest SVG transform string for a matrix. Rotations print as rotate(deg cx cy) when that is exact and shorter.
+const fmt = v => { let s = String(Math.round(v * 1e4) / 1e4); if (s === '-0') s = '0'; return s.replace(/^(-?)0\./, '$1.'); };
+function svgTransform(m){
+  const full = 'matrix(' + m.map(fmt).join(' ') + ')';
+  const [a, b, c, d, e, f] = m;
+  if (Math.abs(a - d) < 1e-9 && Math.abs(b + c) < 1e-9 && Math.abs(a * a + b * b - 1) < 1e-9){
+    if (Math.abs(b) < 1e-9 && a > 0) return 'translate(' + fmt(e) + ' ' + fmt(f) + ')';
+    const deg = Math.atan2(b, a) * 180 / Math.PI;
+    // centre of rotation: solve (I - R)·c = t
+    const k = (1 - a) * (1 - a) + b * b, cx = ((1 - a) * e - b * f) / k, cy = (b * e + (1 - a) * f) / k;
+    const short = 'rotate(' + fmt(deg) + (Math.abs(cx) < 5e-5 && Math.abs(cy) < 5e-5 ? '' : ' ' + fmt(cx) + ' ' + fmt(cy)) + ')';
+    // only use it if the rounded form reproduces the matrix closely enough (within 0.05 px across a 4096 canvas)
+    const back = mRotate(Number(fmt(deg)) * Math.PI / 180, Number(fmt(cx)), Number(fmt(cy)));
+    if (short.length < full.length && back.every((v, i) => Math.abs(v - m[i]) < (i < 4 ? 1e-5 : 0.05))) return short;
+  }
+  return full;
+}
+
+const mapPts = (pts, m) => pts.map(p => mApply(m, p));
+const roundPts = pts => pts.map(p => [Math.round(p[0]), Math.round(p[1])]);
+// Every placement of a stroke: the identity plus one matrix per symmetry copy.
+const copiesOf = st => st.sym && st.sym.length ? [M_ID, ...st.sym] : [M_ID];
+const symKey = st => st.sym && st.sym.length ? st.sym.map(m => m.join(',')).join(';') : '';
+
+// ----- bounds -----
+function ptsBBox(pts, box){
+  box = box || [Infinity, Infinity, -Infinity, -Infinity];
+  for (const p of pts){ if (p[0] < box[0]) box[0] = p[0]; if (p[1] < box[1]) box[1] = p[1]; if (p[0] > box[2]) box[2] = p[0]; if (p[1] > box[3]) box[3] = p[1]; }
+  return box;
+}
+// Geometric bounds of a stroke including its symmetry copies (the pen's width is not added).
+function strokeBBox(st, box){
+  box = box || [Infinity, Infinity, -Infinity, -Infinity];
+  for (const m of copiesOf(st)){
+    const id = m === M_ID;
+    ptsBBox(id ? st.pts : mapPts(st.pts, m), box);
+    if (st.holes) for (const h of st.holes) ptsBBox(id ? h : mapPts(h, m), box);
+  }
+  return box;
+}
+const boxValid = b => b[2] >= b[0] && b[3] >= b[1];
+const boxCenter = b => [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+
+// ----- hit testing -----
+function distToSegment(p, a, b){
+  const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+  let t = l2 ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2 : 0; t = Math.max(0, Math.min(1, t));
+  return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
+}
+function pointInRing(p, ring){
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++){
+    const a = ring[i], b = ring[j];
+    if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
+  }
+  return inside;
+}
+function hitSource(st, p, tol){
+  if (st.fill){ let n = pointInRing(p, st.pts) ? 1 : 0; if (st.holes) for (const h of st.holes) if (pointInRing(p, h)) n++; if (n % 2 === 1) return true; }
+  const reach = (st.fill ? 1 : st.size / 2) + tol, pts = st.pts, n = pts.length;
+  if (n === 1) return Math.hypot(p[0] - pts[0][0], p[1] - pts[0][1]) <= reach;
+  for (let i = 0; i + 1 < n; i++) if (distToSegment(p, pts[i], pts[i + 1]) <= reach) return true;
+  return !!(st.closed || st.fill) && distToSegment(p, pts[n - 1], pts[0]) <= reach;
+}
+// Does point p touch the stroke (or any of its symmetry copies)? tol is extra slack in canvas px.
+function hitStroke(st, p, tol = 0){
+  for (const m of copiesOf(st)) if (hitSource(st, m === M_ID ? p : mApply(mInv(m), p), tol)) return true;
+  return false;
+}
+function segsCross(a, b, c, d){
+  const o = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+  return o(a, b, c) !== o(a, b, d) && o(c, d, a) !== o(c, d, b);
+}
+// Does the stroke (any copy) reach into the closed region `poly`? Used for both the marquee (a 4-point poly) and the lasso.
+function strokeTouchesPoly(st, poly){
+  const pb = ptsBBox(poly);
+  for (const m of copiesOf(st)){
+    const pts = m === M_ID ? st.pts : mapPts(st.pts, m), sb = ptsBBox(pts);
+    if (sb[0] > pb[2] || sb[2] < pb[0] || sb[1] > pb[3] || sb[3] < pb[1]) continue;
+    if (pts.some(p => pointInRing(p, poly))) return true;
+    const n = pts.length, last = (st.closed || st.fill) ? n : n - 1;
+    for (let i = 0; i < last; i++){ const a = pts[i], b = pts[(i + 1) % n]; for (let j = 0; j < poly.length; j++) if (segsCross(a, b, poly[j], poly[(j + 1) % poly.length])) return true; }
+    if (st.fill && pointInRing(poly[0], pts)) return true;   // the region sits wholly inside a fill
+  }
+  return false;
+}
+
+// ----- transforming strokes -----
+// Returns a new stroke moved by T. Symmetry copies are re-expressed (T∘m∘T⁻¹) so the whole figure moves together.
+// Pen width scales with the transform. A non-uniform T cannot keep symmetry copies as isometries, so callers
+// should expandSym() first when !mIsSimilarity(T) and the stroke has copies.
+function transformStroke(st, T){
+  const out = { ...st, pts: roundPts(mapPts(st.pts, T)) };
+  if (st.holes) out.holes = st.holes.map(h => roundPts(mapPts(h, T)));
+  if (st.sym && st.sym.length) out.sym = st.sym.map(m => mRound(mConj(T, m)));
+  const k = mScaleFactor(T);
+  if (!st.fill && Math.abs(k - 1) > 1e-9) out.size = Math.max(1, Math.round(st.size * k * 2) / 2);
+  return out;
+}
+// Turns one symmetric stroke into independent strokes, one per copy. Each keeps a distinct wobble seed.
+function expandSym(st){
+  if (!st.sym || !st.sym.length) return [st];
+  const { sym, ...rest } = st;
+  return [rest, ...sym.map((m, i) => { const c = { ...rest, pts: roundPts(mapPts(st.pts, m)), j: ((st.j | 0) + (i + 1) * 7919) | 0 }; if (st.holes) c.holes = st.holes.map(h => roundPts(mapPts(h, m))); return c; })];
+}
+// ── src/lib/gif.js ──
+// GIF89a encoder: median-cut palette (256 colours), LZW, loops forever. Pure: takes RGBA frames, returns bytes.
+function medianCut(samples, maxColors){
+  // samples: flat [r,g,b,...]; returns array of [r,g,b]
+  let boxes = [Array.from({ length: samples.length / 3 }, (_, i) => i)];
+  const range = box => { let lo = [255, 255, 255], hi = [0, 0, 0]; for (const i of box) for (let c = 0; c < 3; c++){ const v = samples[i * 3 + c]; if (v < lo[c]) lo[c] = v; if (v > hi[c]) hi[c] = v; } return [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]]; };
+  while (boxes.length < maxColors){
+    let bi = -1, best = 0, bc = 0;
+    boxes.forEach((box, i) => { if (box.length < 2) return; const r = range(box); const m = Math.max(...r); if (m > best){ best = m; bi = i; bc = r.indexOf(m); } });
+    if (bi < 0 || best === 0) break;
+    const box = boxes[bi]; box.sort((a, b) => samples[a * 3 + bc] - samples[b * 3 + bc]);
+    const mid = box.length >> 1; boxes.splice(bi, 1, box.slice(0, mid), box.slice(mid));
+  }
+  return boxes.map(box => { let r = 0, g = 0, b = 0; for (const i of box){ r += samples[i * 3]; g += samples[i * 3 + 1]; b += samples[i * 3 + 2]; } const n = box.length || 1; return [Math.round(r / n), Math.round(g / n), Math.round(b / n)]; });
+}
+function lzwEncode(indices, minCodeSize, push){
+  const clear = 1 << minCodeSize, eoi = clear + 1;
+  let codeSize = minCodeSize + 1, next = eoi + 1, dict = new Map();
+  let acc = 0, nbits = 0, chunk = [];
+  const emit = code => { acc |= code << nbits; nbits += codeSize; while (nbits >= 8){ chunk.push(acc & 255); acc >>>= 8; nbits -= 8; if (chunk.length === 255){ push(255); for (const b of chunk) push(b); chunk = []; } } };
+  emit(clear);
+  let prev = indices[0];
+  for (let i = 1; i < indices.length; i++){
+    const px = indices[i], key = (prev << 8) | px, hit = dict.get(key);
+    if (hit !== undefined){ prev = hit; continue; }
+    emit(prev);
+    if (next < 4096){ dict.set(key, next++); if (next - 1 === (1 << codeSize) && codeSize < 12) codeSize++; }
+    else { emit(clear); dict = new Map(); next = eoi + 1; codeSize = minCodeSize + 1; }
+    prev = px;
+  }
+  emit(prev); emit(eoi);
+  if (nbits > 0) chunk.push(acc & 255);
+  if (chunk.length){ push(chunk.length); for (const b of chunk) push(b); }
+  push(0);
+}
+// frames: [{ data: Uint8ClampedArray (RGBA), width, height }], all the same size. fps sets the frame delay.
+function encodeGIF(frames, fps){
+  const F = frames.length, W = frames[0].width, H = frames[0].height;
+  const samples = []; const step = Math.max(1, Math.floor((W * H * F) / 40000));
+  for (const fr of frames) for (let i = 0; i < fr.data.length; i += 4 * step){ samples.push(fr.data[i], fr.data[i + 1], fr.data[i + 2]); }
+  const pal = medianCut(samples, 256); while (pal.length < 256) pal.push([0, 0, 0]);
+  const nearest = new Map();
+  const idx = (r, g, b) => { const key = ((r >> 2) << 12) | ((g >> 2) << 6) | (b >> 2); let v = nearest.get(key); if (v !== undefined) return v; let best = 0, bd = Infinity; for (let i = 0; i < pal.length; i++){ const d = (pal[i][0] - r) ** 2 + (pal[i][1] - g) ** 2 + (pal[i][2] - b) ** 2; if (d < bd){ bd = d; best = i; } } nearest.set(key, best); return best; };
+  const out = []; const push = b => out.push(b); const u16 = v => { push(v & 255); push((v >> 8) & 255); };
+  for (const c of 'GIF89a') push(c.charCodeAt(0));
+  u16(W); u16(H); push(0xF7); push(0); push(0);
+  for (const c of pal){ push(c[0]); push(c[1]); push(c[2]); }
+  if (F > 1){ push(0x21); push(0xFF); push(11); for (const c of 'NETSCAPE2.0') push(c.charCodeAt(0)); push(3); push(1); u16(0); push(0); }
+  const delay = Math.max(2, Math.round(100 / fps));
+  for (const fr of frames){
+    const n = W * H, ind = new Uint8Array(n), d = fr.data;
+    for (let i = 0; i < n; i++) ind[i] = idx(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]);
+    push(0x21); push(0xF9); push(4); push(0x04); u16(F > 1 ? delay : 0); push(0); push(0);
+    push(0x2C); u16(0); u16(0); u16(W); u16(H); push(0);
+    push(8); lzwEncode(ind, 8, push);
+  }
+  push(0x3B);
+  return Uint8Array.from(out);
+}
+// ── src/lib/rand.js ──
+// Deterministic pseudo-random numbers (mulberry32). The same seed always yields the same sequence, which is what
+// keeps the preview, the GIF and the exported SVG identical.
+function rand(seed){
   let a = seed >>> 0;
   return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
-// A fill is a closed polygon (st.pts) plus optional holes; every ring jitters like a stroke.
-const rings = st => st.fill ? [st.pts, ...(st.holes || [])] : [st.pts];
-const basePath = st => st.fill ? rings(st).map(rg => pathFrom(rg, true, false)).join('') : pathFrom(st.pts, st.closed, !st.sharp);
-// Effective wiggle amount for a layer: its own override, else the global Amount.
-const layerAmp = L => (L && typeof L.amp === 'number') ? L.amp : S.amp;
-function framePaths(st, key, amp){
-  const out = [];
-  const a = amp === undefined ? S.amp : amp;
-  for (let f = 0; f < S.frames; f++){
-    const r = rand(S.seed + key * 7919 + f * 104729);
-    const jit = pts => pts.map(([x, y]) => [Math.round(x + (a ? (r() * 2 - 1) * a : 0)), Math.round(y + (a ? (r() * 2 - 1) * a : 0))]);
-    out.push(st.fill ? rings(st).map(rg => pathFrom(jit(rg), true, false)).join('') : pathFrom(jit(st.pts), st.closed, !st.sharp));
-  }
-  return out;
+// ── src/lib/glitch.js ──
+// Glitch (per layer): two colour-split ghosts behind the layer and two displaced slices on top, re-rolled every
+// frame. Pure numbers, shared by the canvas preview, the GIF and the exported SVG.
+
+const GLITCH_R = '#f00', GLITCH_C = '#0ff', GLITCH_BANDS = 3;
+// Three bands spread over the layer's own height, so slices always cut through the drawing.
+function glitchBands(doc, li){
+  const r = rand(doc.seed + li * 7919 + 17); let lo = Infinity, hi = -Infinity;
+  for (const st of doc.layers[li].strokes){ if (st.erase) continue; const b = strokeBBox(st); if (b[1] < lo) lo = b[1]; if (b[3] > hi) hi = b[3]; }
+  if (!(hi > lo)){ lo = 0; hi = doc.h; }
+  lo = Math.max(0, Math.floor(lo)); hi = Math.min(doc.h, Math.ceil(hi)); const span = Math.max(24, hi - lo);
+  return Array.from({ length: GLITCH_BANDS }, (_, i) => {
+    const h = Math.max(6, Math.round(span * (0.07 + r() * 0.09)));
+    return { y: Math.max(0, Math.min(doc.h - h, Math.round(lo + span * (i + 0.15 + r() * 0.7) / GLITCH_BANDS - h / 2))), h };
+  });
 }
+function glitchFrame(doc, li, f){
+  const r = rand(doc.seed + li * 7919 + (f + 1) * 104729);
+  const a = 2 + Math.round(r() * Math.max(2, doc.w / 128));   // ghost offset, canvas px
+  const first = Math.floor(r() * GLITCH_BANDS), shift = () => (r() < 0.5 ? -1 : 1) * Math.round(doc.w * (0.02 + r() * 0.06));
+  return { a, slices: [{ b: first, dx: shift() }, { b: (first + 1) % GLITCH_BANDS, dx: shift() }] };
+}
+// ── src/lib/history.js ──
+// Undo / redo as a list of document states that share everything they can.
+//
+// A state is { ...settings, layers: [{ ...layer settings, strokes: [stroke, …] }] }. Stroke objects are never
+// changed once they are in a layer (an edit makes a new object), so two states that both contain a stroke hold the
+// same object, and a layer that did not change between two states holds the same strokes array. One step therefore
+// costs one array of references for each layer that changed, not a copy of the drawing.
+const KEYS = ['w', 'h', 'bg', 'amp', 'fps', 'frames', 'anim'];
+const LAYER_KEYS = ['name', 'visible', 'locked', 'amp', 'glitch', 'opacity'];
+const sameRefs = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+function snapshotOf(state, prev){
+  const snap = { active: state.active, cur: state.cur };
+  for (const k of KEYS) snap[k] = state[k];
+  snap.layers = state.layers.map((L, i) => {
+    const out = {}; for (const k of LAYER_KEYS) if (L[k] !== undefined) out[k] = L[k];
+    const before = prev && prev.layers[i];
+    const reuse = before && sameRefs(before.strokes, L.strokes) ? before.strokes : (prev && prev.layers.find(p => sameRefs(p.strokes, L.strokes)));
+    out.strokes = reuse ? (reuse.strokes || reuse) : L.strokes.slice();
+    return out;
+  });
+  return snap;
+}
+function sameState(a, b){
+  if (!a || !b || a.layers.length !== b.layers.length) return false;
+  for (const k of KEYS) if (a[k] !== b[k]) return false;
+  return a.layers.every((L, i) => { const M = b.layers[i]; return L.strokes === M.strokes && LAYER_KEYS.every(k => L[k] === M[k]); });
+}
+class History {
+  constructor(limit = 200){ this.limit = limit; this.stack = []; this.i = -1; }
+  // Start over from this state (new project, opened file).
+  reset(state){ this.stack = [snapshotOf(state, null)]; this.i = 0; }
+  // Record the state after a change. Returns false when nothing undoable changed.
+  commit(state){
+    const snap = snapshotOf(state, this.stack[this.i]);
+    if (sameState(snap, this.stack[this.i])) { this.stack[this.i].active = snap.active; this.stack[this.i].cur = snap.cur; return false; }
+    this.stack.length = this.i + 1; this.stack.push(snap);
+    if (this.stack.length > this.limit) this.stack.shift();
+    this.i = this.stack.length - 1; return true;
+  }
+  // Replace the newest state instead of adding one (used to fold a run of small nudges into a single step).
+  amend(state){ if (this.i < 1) return this.commit(state); this.stack.length = this.i + 1; this.stack[this.i] = snapshotOf(state, this.stack[this.i - 1]); return true; }
+  get canUndo(){ return this.i > 0; }
+  get canRedo(){ return this.i < this.stack.length - 1; }
+  undo(){ return this.canUndo ? this.stack[--this.i] : null; }
+  redo(){ return this.canRedo ? this.stack[++this.i] : null; }
+  // Rough memory held by the history, in array slots (references). For the performance report and tests.
+  get slots(){ const seen = new Set(); let n = 0; for (const s of this.stack) for (const L of s.layers) if (!seen.has(L.strokes)){ seen.add(L.strokes); n += L.strokes.length; } return n; }
+}
+// Apply a recorded state to the live document. The live layers get their own arrays so later edits never reach into history.
+function restoreState(S, snap){
+  for (const k of KEYS) S[k] = snap[k];
+  S.layers = snap.layers.map(L => ({ ...L, strokes: L.strokes.slice() }));
+  S.active = Math.max(0, Math.min(S.layers.length - 1, snap.active | 0));
+  S.cur = Math.max(0, Math.min(S.frames - 1, snap.cur | 0));
+}
+// ── src/lib/path.js ──
+// Stroke geometry → SVG path data. Pure: the same strings feed the canvas preview, the GIF and the export.
+
 // Midpoint quadratic smoothing: each vertex becomes a control point, so the wobble bends instead of kinks.
 // Emitted as one explicit "q" followed by "t" shorthand segments: "t" infers its control point by reflecting
 // the previous one through the current point, which for a midpoint chain lands on the next vertex. Each
@@ -502,7 +818,7 @@ function pathFrom(p, closed, smooth){
   }
   return d.replace(/([lqt]) /g, '$1');
 }
-// ---------- geometry helpers ----------
+
 // Douglas-Peucker: keep only the points that change the curve's shape by more than eps pixels.
 // A slow, straight-ish stroke collapses to a handful of points instead of one per pointer sample.
 const SIMPLIFY_EPS = 1.5;
@@ -519,6 +835,23 @@ function simplify(pts, eps){
   if (maxD <= eps) return [a, b];
   return simplify(pts.slice(0, idx + 1), eps).slice(0, -1).concat(simplify(pts.slice(idx), eps));
 }
+// Same reduction, returning which input indices were kept (so per-point data such as pen pressure can follow).
+function simplifyIdx(pts, eps){
+  const keep = [0];
+  const walk = (lo, hi) => {
+    if (hi - lo < 2) return;
+    const a = pts[lo], b = pts[hi], dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+    let maxD = -1, idx = lo;
+    for (let i = lo + 1; i < hi; i++){
+      const p = pts[i];
+      const d = len ? Math.abs(dy * p[0] - dx * p[1] + b[0] * a[1] - b[1] * a[0]) / len : Math.hypot(p[0] - a[0], p[1] - a[1]);
+      if (d > maxD){ maxD = d; idx = i; }
+    }
+    if (maxD > eps){ walk(lo, idx); keep.push(idx); walk(idx, hi); }
+  };
+  if (pts.length > 1){ walk(0, pts.length - 1); keep.push(pts.length - 1); }
+  return keep;
+}
 function shapePts(tool, a, b){
   const [x0, y0] = a, [x1, y1] = b;
   if (tool === 'line'){
@@ -533,63 +866,404 @@ function shapePts(tool, a, b){
   for (let i = 0; i < n; i++){ const t = i / n * Math.PI * 2; pts.push([cx + Math.cos(t) * rx, cy + Math.sin(t) * ry]); }
   return { pts, closed: true, sharp: false };
 }
-// ---------- canvas preview ----------
-// Each layer renders to its own offscreen canvas so the eraser only cuts that layer (matches the SVG mask export).
-const cv = $('c'), ctx = cv.getContext('2d');
-let frame = 0, lastTick = 0, cache = null, live = null, dpr = 1;
-const offs = [];
-let fitBackup = null, fitting = false;
-function invalidate(){ cache = null; if (!fitting){ fitBackup = null; renderFitBtn(); } updateStat(); autosave(); }
-function buildCache(){
-  cache = S.layers.map((L, li) => L.strokes.map((st, i) => ({ st, paths: framePaths(st, li * 100000 + i, layerAmp(L)).map(d => new Path2D(d)) })));
+function simplifyClosed(pts, eps){
+  if (pts.length < 4) return pts;
+  let far = 0, fd = -1;
+  for (let i = 1; i < pts.length; i++){ const d = Math.hypot(pts[i][0] - pts[0][0], pts[i][1] - pts[0][1]); if (d > fd){ fd = d; far = i; } }
+  const a = simplify(pts.slice(0, far + 1), eps), b = simplify(pts.slice(far).concat([pts[0]]), eps);
+  return a.slice(0, -1).concat(b.slice(0, -1));
 }
+const ringArea = p => { let a = 0; for (let i = 0, n = p.length; i < n; i++){ const [x0, y0] = p[i], [x1, y1] = p[(i + 1) % n]; a += x0 * y1 - x1 * y0; } return a / 2; };
+const ringLength = p => { let l = 0; for (let i = 0, n = p.length; i < n; i++){ const [x0, y0] = p[i], [x1, y1] = p[(i + 1) % n]; l += Math.hypot(x1 - x0, y1 - y0); } return l; };
+
+// A fill is a closed polygon (st.pts) plus optional holes; every ring jitters like a stroke.
+const rings = st => st.fill ? [st.pts, ...(st.holes || [])] : [st.pts];
+// How a stroke is painted: 'F' filled region (even-odd), 'P' pressure-sensitive pen (filled outline), '' plain line.
+const kindOf = st => st.fill ? 'F' : (st.pw && st.pw.length === st.pts.length && st.pts.length > 1 ? 'P' : '');
+
+// Outline of a variable-width pen stroke: the centre line offset to both sides by half the local width, with
+// pointed-round ends. st.pw holds a width multiplier per point. The outline is filled and given a 2 px stroke of
+// the same colour (like fills), so each side is drawn 1 px inside to keep the visible width true.
+function outlineOf(pts, pw, size){
+  const n = pts.length, left = [], right = [];
+  const half = i => Math.max(0.5, size * pw[i] / 2 - 1);
+  for (let i = 0; i < n; i++){
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+    let tx = b[0] - a[0], ty = b[1] - a[1]; const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
+    const h = half(i), p = pts[i];
+    left.push([p[0] - ty * h, p[1] + tx * h]); right.push([p[0] + ty * h, p[1] - tx * h]);
+    if (i === 0) right.push([p[0] - tx * h, p[1] - ty * h]);          // start cap (added to the far end of the return side)
+    if (i === n - 1) left.push([p[0] + tx * h, p[1] + ty * h]);       // end cap
+  }
+  // right was built start→end with the start cap after its first point; walk it back end→start, cap last
+  const cap = right.splice(1, 1)[0];
+  return left.concat(right.reverse(), [cap]).map(p => [Math.round(p[0]), Math.round(p[1])]);
+}
+function strokeD(st, jit){
+  if (st.fill) return rings(st).map(rg => pathFrom(jit(rg), true, false)).join('');
+  if (kindOf(st) === 'P') return pathFrom(outlineOf(jit(st.pts), st.pw, st.size), true, true);
+  return pathFrom(jit(st.pts), st.closed, !st.sharp);
+}
+// The stroke exactly as drawn (no wobble).
+const basePath = st => strokeD(st, p => p);
+// The stroke's path on one frame, jittered by up to `amp` px. key is the stroke's wobble seed (st.j).
+function framePath(st, key, amp, seed, f){
+  const r = rand(seed + key * 7919 + f * 104729);
+  return strokeD(st, pts => pts.map(([x, y]) => [Math.round(x + (amp ? (r() * 2 - 1) * amp : 0)), Math.round(y + (amp ? (r() * 2 - 1) * amp : 0))]));
+}
+// One path string per frame.
+function framePaths(st, key, amp, seed, frames){
+  const out = [];
+  for (let f = 0; f < frames; f++) out.push(framePath(st, key, amp, seed, f));
+  return out;
+}
+// ── src/lib/optimize.js ──
+// Size optimisation: redraw freehand strokes and fills with fewer points (and, for wobble-only pieces, fewer
+// frames) until the export fits a target size. Never changes the document it is given: it returns a new one that
+// shares every stroke it did not need to touch, so the original stays available for comparison and for undo.
+
+function thin(st, eps){
+  if (st.fill){
+    const pts = simplifyClosed(st.pts, eps); if (pts.length < 3) return st;
+    const out = { ...st, pts };
+    if (st.holes){ const hs = st.holes.map(h => simplifyClosed(h, eps)).filter(h => h.length >= 3); if (hs.length) out.holes = hs; else delete out.holes; }
+    return pts.length === st.pts.length && !st.holes ? st : out;
+  }
+  if (st.closed || st.pts.length < 3) return st;               // rectangles, ellipses and dots stay exact
+  const keep = simplifyIdx(st.pts, eps); if (keep.length === st.pts.length) return st;
+  const out = { ...st, pts: keep.map(i => st.pts[i]) };
+  if (st.pw) out.pw = keep.map(i => st.pw[i]);
+  return out;
+}
+// Tolerances tried in order; 'frame' drops one wobble frame. Frame-by-frame drawings never lose frames.
+const OPTIMIZE_STEPS = [2, 3, 4, 6, 'frame', 'frame', 'frame', 8, 12];
+// sizeOf(doc) → exported bytes. Returns { doc, bytes, before, eps, frames } for the first step that fits, else the smallest reached.
+function optimizeDoc(doc, target, sizeOf){
+  const before = sizeOf(doc), drawn = doc.layers.some(L => L.strokes.some(st => st.f !== undefined));
+  let best = { doc, bytes: before, before, eps: 0, frames: doc.frames };
+  if (before <= target) return best;
+  let frames = doc.frames, eps = 0;
+  for (const step of OPTIMIZE_STEPS){
+    if (step === 'frame'){ if (drawn || frames <= 2) continue; frames--; } else eps = step;
+    const next = { ...doc, frames, cur: Math.min(doc.cur | 0, frames - 1), layers: doc.layers.map(L => ({ ...L, strokes: L.strokes.map(st => eps ? thin(st, eps) : st) })) };
+    const bytes = sizeOf(next);
+    if (bytes < best.bytes) best = { doc: next, bytes, before, eps, frames };
+    if (bytes <= target) break;
+  }
+  return best;
+}
+// ── src/lib/svg.js ──
+// The exported SVG. Self-contained SMIL animation: the drawing is written once per frame as a frame group and one
+// <animate> per group toggles which is displayed. Frame 0 is the static fallback.
+//
+// Inside a frame, consecutive strokes with the same colour and width share a <g>. Strokes drawn with symmetry are
+// written once and placed again with <use transform>, so a mirrored or kaleidoscope stroke costs its path data once.
+// Eraser strokes cut only what was drawn before them on their layer: each run of eraser strokes becomes a <mask>
+// around everything the layer held up to that point, which is exactly what the canvas does.
+
+// Does the piece move? Only layers that are visible and have something painted count.
+function isAnimated(doc){
+  if (doc.frames < 2) return false;
+  return doc.layers.some(L => L.visible && L.strokes.some(st => !st.erase) && (layerAmp(L, doc) > 0 || L.glitch || L.strokes.some(st => st.f !== undefined)));
+}
+// A layer's strokes on frame f, split into alternating paint / erase blocks in drawing order.
+function layerBlocks(strokes, f){
+  const blocks = [];
+  for (const st of strokes){
+    if (!inFrame(st, f)) continue;
+    const erase = !!st.erase, last = blocks[blocks.length - 1];
+    if (last && last.erase === erase) last.items.push(st); else blocks.push({ erase, items: [st] });
+  }
+  return blocks;
+}
+// Consecutive strokes that share the same symmetry copies. Yields [strokes, matrices].
+function symRuns(items){
+  const out = [];
+  for (let a = 0; a < items.length;){
+    const key = symKey(items[a]); let b = a + 1;
+    while (b < items.length && symKey(items[b]) === key) b++;
+    out.push([items.slice(a, b), key ? items[a].sym : []]); a = b;
+  }
+  return out;
+}
+function colourRuns(items, colored){   // items: [{ st, d }]
+  let out = '', cur = null;
+  for (const { st, d } of items){
+    const kind = kindOf(st), key = kind ? kind + st.color : (colored ? st.color : '') + '|' + st.size;
+    if (key !== cur){
+      if (cur !== null) out += '</g>';
+      out += kind === 'F' ? `<g fill="${st.color}" fill-rule="evenodd" stroke="${st.color}" stroke-width="2">`
+        : kind === 'P' ? `<g fill="${st.color}" stroke="${st.color}" stroke-width="2">`
+        : `<g${colored ? ` stroke="${st.color}"` : ''} stroke-width="${st.size}">`;
+      cur = key;
+    }
+    out += `<path d="${d}"/>`;
+  }
+  return cur === null ? '' : out + '</g>';
+}
+// pathsOf(stroke, layer) → one path string per frame. The app passes a cached version; tests can pass framePaths.
+function buildSVG(doc, pathsOf){
+  const animated = isAnimated(doc), F = animated ? doc.frames : 1;
+  const dur = (F / doc.fps).toFixed(3);
+  const layers = doc.layers.map((L, li) => ({ L, li })).filter(x => x.L.visible && x.L.strokes.some(st => !st.erase));
+  let defs = '', body = '', ids = 0;
+  const usedBands = new Set();   // "layer:band" clip paths the glitch slices reference
+  const emit = (items, colored) => {   // items: [{ st, d }] in paint order
+    let out = '';
+    for (const [run, mats] of symRuns(items.map(x => x.st))){
+      const part = colourRuns(items.splice(0, run.length), colored);
+      if (!mats.length){ out += part; continue; }
+      const id = 's' + (++ids), single = part.indexOf('<g', 1) < 0;   // one colour group: the id goes straight on it
+      out += (single ? `<g id="${id}"` + part.slice(2) : `<g id="${id}">${part}</g>`) + mats.map(m => `<use href="#${id}" transform="${svgTransform(m)}"/>`).join('');
+    }
+    return out;
+  };
+  for (let f = 0; f < F; f++){
+    let frame = '', pending = [];
+    const flush = () => { frame += emit(pending, true); pending = []; };
+    layers.forEach(({ L, li }) => {
+      const blocks = layerBlocks(L.strokes, f), withD = b => b.items.map(st => ({ st, d: pathsOf(st, L)[f] }));
+      const hasPaint = blocks.some(b => !b.erase), glitch = L.glitch && hasPaint, alpha = layerAlpha(L);
+      const erasing = blocks.some((b, i) => b.erase && i > 0);   // an eraser with something before it to cut
+      if (!hasPaint) return;
+      if (!erasing && !glitch && alpha === 1){ blocks.forEach(b => { if (!b.erase) pending.push(...withD(b)); }); return; }
+      flush();
+      let acc = '', outer = '', k = 0;
+      blocks.forEach((b, i) => {
+        if (!b.erase){ acc += emit(withD(b), true); return; }
+        if (!acc) return;
+        const id = `m${li + 1}f${f}` + (k ? String.fromCharCode(96 + k) : ''); k++;
+        defs += `<mask id="${id}"><rect width="${doc.w}" height="${doc.h}" fill="#fff"/><g stroke="#000">${emit(withD(b), false)}</g></mask>`;
+        if (i === blocks.length - 1) outer = id; else acc = `<g mask="url(#${id})">${acc}</g>`;
+      });
+      const gid = `g${li + 1}f${f}`;
+      // Group opacity fades the layer as one image; the glitch copies reference this group, so they fade with it.
+      const group = `<g${glitch ? ` id="${gid}"` : ''}${alpha < 1 ? ` opacity="${alphaAttr(alpha)}"` : ''}${outer ? ` mask="url(#${outer})"` : ''}>${acc}</g>`;
+      if (!glitch){ frame += group; return; }
+      // Glitch: red and cyan ghosts behind the layer, the layer itself, then displaced slices of it on top.
+      const g = glitchFrame(doc, li, f);
+      frame += `<use href="#${gid}" x="${-g.a}" filter="url(#gr)"/><use href="#${gid}" x="${g.a}" filter="url(#gc)"/>` + group
+        + g.slices.map(sl => { usedBands.add(li + ':' + sl.b); return `<use href="#${gid}" x="${sl.dx}" clip-path="url(#c${li + 1}b${sl.b})"/>`; }).join('');
+    });
+    flush();
+    if (animated){
+      const vis = Array.from({ length: F }, (_, k) => k === f ? 'inline' : 'none').join(';');
+      body += `<g${f ? ' display="none"' : ''}><animate attributeName="display" values="${vis}" dur="${dur}s" calcMode="discrete" repeatCount="indefinite"/>${frame}</g>`;
+    } else body += frame;
+  }
+  if (usedBands.size){
+    const region = `filterUnits="userSpaceOnUse" x="0" y="0" width="${doc.w}" height="${doc.h}"`;
+    defs += `<filter id="gr" ${region}><feColorMatrix values="0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 .8 0"/></filter><filter id="gc" ${region}><feColorMatrix values="0 0 0 0 0 0 0 0 0 1 0 0 0 0 1 0 0 0 .8 0"/></filter>`;
+    [...usedBands].sort().forEach(key => { const [li, b] = key.split(':').map(Number), band = glitchBands(doc, li)[b];
+      defs += `<clipPath id="c${li + 1}b${b}"><rect x="${-doc.w}" y="${band.y}" width="${3 * doc.w}" height="${band.h}"/></clipPath>`; });
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${doc.w} ${doc.h}" width="${doc.w}" height="${doc.h}" fill="none" stroke-linecap="round" stroke-linejoin="round">`
+    + (defs ? `<defs>${defs}</defs>` : '')
+    + `<rect width="${doc.w}" height="${doc.h}" fill="${doc.bg}"/>${body}</svg>`;
+}
+// ── src/lib/symmetry.js ──
+// Symmetry modes → the list of extra placements (matrices) a stroke gets. The identity is implied and not listed.
+
+const SYM_MODES = ['off', 'h', 'v', 'quad', 'diag', 'radial', 'kaleido'];
+const SYM_LABEL = { off: 'Off', h: 'Horizontal mirror', v: 'Vertical mirror', quad: 'Four-way', diag: 'Diagonal', radial: 'Radial', kaleido: 'Kaleidoscope' };
+const symSegments = n => Math.max(2, Math.min(16, Math.round(n) || 2));
+// h: left and right mirror each other (across a vertical line).  v: top and bottom (across a horizontal line).
+// quad: both.  diag: across the diagonal running top-left to bottom-right.
+// radial: n rotated copies.  kaleido: n rotated copies, each also mirrored (2n images).
+function symMatrices({ mode, n, cx, cy }){
+  const out = [], T = Math.PI * 2;
+  if (mode === 'h') out.push(mReflect(Math.PI / 2, cx, cy));
+  else if (mode === 'v') out.push(mReflect(0, cx, cy));
+  else if (mode === 'quad') out.push(mReflect(Math.PI / 2, cx, cy), mReflect(0, cx, cy), mRotate(Math.PI, cx, cy));
+  else if (mode === 'diag') out.push(mReflect(Math.PI / 4, cx, cy));
+  else if (mode === 'radial'){ const k = symSegments(n); for (let i = 1; i < k; i++) out.push(mRotate(T * i / k, cx, cy)); }
+  else if (mode === 'kaleido'){ const k = symSegments(n); for (let i = 1; i < k; i++) out.push(mRotate(T * i / k, cx, cy)); for (let i = 0; i < k; i++) out.push(mReflect(Math.PI * i / k + Math.PI / 2, cx, cy)); }
+  return out.map(mRound);
+}
+// Guide lines to draw for a mode, as angles (radians) of lines through the centre. Solid = mirror axis.
+function symGuides({ mode, n }){
+  const k = symSegments(n);
+  if (mode === 'h') return [{ a: Math.PI / 2, mirror: true }];
+  if (mode === 'v') return [{ a: 0, mirror: true }];
+  if (mode === 'quad') return [{ a: 0, mirror: true }, { a: Math.PI / 2, mirror: true }];
+  if (mode === 'diag') return [{ a: Math.PI / 4, mirror: true }];
+  if (mode === 'radial') return Array.from({ length: k }, (_, i) => ({ a: Math.PI * 2 * i / k - Math.PI / 2, mirror: false, ray: true }));
+  if (mode === 'kaleido') return Array.from({ length: k }, (_, i) => ({ a: Math.PI * i / k + Math.PI / 2, mirror: true }));
+  return [];
+}
+// ---------- state ----------
+// The document (what is saved, shared and exported) lives in S, next to a little editor state (tool, colour, playhead).
+const S = {
+  w: 512, h: 512, bg: '#fbfaf3', color: '#161616', size: 6, tool: 'pen',
+  amp: 2, fps: 8, frames: 3, playing: true, seed: newSeed(),
+  layers: [], active: 0, name: 'untitled', desc: '',
+  abxChain: 'ethereum',
+  anim: false, cur: 0, // frame-by-frame mode and the frame being edited
+};
+const PALETTE = ['#161616','#ffffff','#7a7a7a','#c3c3c3','#ff2a2a','#ff8a00','#ffe600','#2fd12f','#00b7a5','#1f6bff','#7a2bff','#ff3fb3','#7a3b00'];
+// Brinkman pastels: hidden until you press B or tap the secret spot beside the credit link.
+const PASTELS = ['#ffc9a3','#e0708c','#60c2d8','#78d8a4','#e8bd4a','#f2efe2'];
+const $ = id => document.getElementById(id);
+const TAGLINE = 'Draw Animated SVGs - Mint On-Chain';
+let viewing = false; // true while showing a shared link (read-only)
+const layer = () => S.layers[S.active];
+const moveFrame = () => S.anim ? S.cur : null;
+function totalStrokes(){ return countStrokes(S); }
+
+// Strokes are never edited once they are in a layer: a change makes a new stroke object. History, the path cache
+// and selection all rely on that. Tests set window.__cpFreeze so that breaking the rule throws instead of quietly
+// corrupting undo.
+const FREEZE = !!window.__cpFreeze;
+function freezeDoc(){
+  for (const L of S.layers) for (const st of L.strokes) if (!Object.isFrozen(st)){
+    Object.freeze(st.pts); if (st.holes) Object.freeze(st.holes); if (st.sym) Object.freeze(st.sym); if (st.pw) Object.freeze(st.pw); Object.freeze(st);
+  }
+}
+
+// ---------- history ----------
+// One list of document states for the whole project (see lib/history.js). Every finished change calls
+// invalidate(), which records a state; a drag or a slider counts once, when it ends.
+const hist = new History(200);
+let lastMerge = null;
+function commit(merge){
+  if (FREEZE) freezeDoc();
+  const now = Date.now();
+  // A run of small steps of the same kind (arrow-key nudges) within a moment of each other is one undo step.
+  if (merge && lastMerge && lastMerge.tag === merge && now - lastMerge.at < 800) hist.amend(S); else hist.commit(S);
+  lastMerge = merge ? { tag: merge, at: now } : null;
+  syncHistoryButtons();
+}
+function resetHistory(){ if (FREEZE) freezeDoc(); hist.reset(S); lastMerge = null; syncHistoryButtons(); }
+function syncHistoryButtons(){ $('undo').disabled = !hist.canUndo; $('redo').disabled = !hist.canRedo; }
+// A finished, undoable change to the document.
+function invalidate(merge){ touch(); commit(merge); updateStat(); autosave(); }
+// The document was replaced wholesale (undo, redo): redraw and save, but add nothing to history.
+function refresh(){ touch(); updateStat(); autosave(); }
+function stepHistory(snap){
+  if (!snap) return;
+  const resized = snap.w !== S.w || snap.h !== S.h;
+  restoreState(S, snap); lastMerge = null;
+  clearSelection(true);
+  syncControls(resized); refresh(); syncHistoryButtons(); draw();
+}
+let clearSelection = () => {};   // replaced by the selection tool once it is set up
+const undoDoc = () => stepHistory(hist.undo());
+const redoDoc = () => stepHistory(hist.redo());
+
+// Move everything on a layer. f == null moves the whole layer; a frame index moves only what shows on that frame.
+function translateLayer(L, dx, dy, f){
+  if (!dx && !dy) return;
+  const T = mTranslate(dx, dy);
+  L.strokes = L.strokes.map(st => (f != null && !inFrame(st, f)) ? st : transformStroke(st, T));
+  touch();
+}
+function moveLayer(dx, dy){
+  const L = layer();
+  if (!L.visible){ toast('This layer is hidden'); return; }
+  if (!L.strokes.length){ toast('Nothing on this layer to move'); return; }
+  translateLayer(L, dx, dy, moveFrame()); invalidate('nudge'); draw();
+}
+// ---------- canvas preview ----------
+// Each layer renders to its own bitmap so the eraser only cuts that layer and so opacity and glitch treat the layer
+// as one image, exactly like the exported SVG. Bitmaps are kept per layer and frame while memory allows, so
+// playback and live drawing mostly copy pixels instead of re-stroking every path.
+const cv = $('c'), ctx = cv.getContext('2d');
+let frame = 0, lastTick = 0, live = null, dpr = 1, dirty = true;
+let allFrames = false, onionOn = true;
+const touch = () => { dirty = true; };   // something visible changed: repaint on the next display frame
+const requestDraw = () => { dirty = true; };
+// The frame on screen: the frame being edited when paused in frame-by-frame mode, else the playhead.
+const dispFrame = () => (S.anim && !S.playing) ? S.cur : frame % S.frames;
+
+// Path data and Path2D objects per stroke and frame. A stroke object never changes, so its entry stays valid until
+// a setting that shapes the wobble (amount, frame count, seed) does.
+const pathCache = new WeakMap();
+function pathsOf(st, L){
+  const amp = layerAmp(L, S), sig = amp + '|' + S.frames + '|' + S.seed;
+  let e = pathCache.get(st);
+  if (!e || e.sig !== sig){ e = { sig, d: framePaths(st, st.j, amp, S.seed, S.frames), p: [] }; pathCache.set(st, e); }
+  return e;
+}
+const dOf = (st, L) => pathsOf(st, L).d;
+const cachedPath = (st, L, f) => { const e = pathsOf(st, L); return e.p[f] || (e.p[f] = new Path2D(e.d[f])); };
+// Strokes still being drawn or dragged change on every pointer move, so they are computed fresh and never cached.
+const freshPath = (st, L, f) => new Path2D(framePath(st, st.j, layerAmp(L, S), S.seed, f));
+
 function paintStroke(c, st, path){
   c.globalCompositeOperation = st.erase ? 'destination-out' : 'source-over';
-  if (st.fill){ // fill plus a thin same-colour stroke so no anti-aliased seam shows under the outline
-    c.fillStyle = st.color; c.fill(path, 'evenodd');
+  const kind = kindOf(st);
+  if (kind){ // filled region, plus a thin same-colour stroke so no anti-aliased seam shows under an outline
+    c.fillStyle = st.color; if (kind === 'F') c.fill(path, 'evenodd'); else c.fill(path);
     c.strokeStyle = st.color; c.lineWidth = 2; c.lineCap = 'round'; c.lineJoin = 'round'; c.stroke(path); return;
   }
   c.strokeStyle = st.erase ? '#000' : st.color;
   c.lineWidth = st.size; c.lineCap = 'round'; c.lineJoin = 'round';
   c.stroke(path);
 }
-function offCanvas(i){
-  if (!offs[i]) offs[i] = document.createElement('canvas');
-  const o = offs[i];
-  if (o.width !== cv.width || o.height !== cv.height){ o.width = cv.width; o.height = cv.height; }
-  return o;
+// Paints strokes in drawing order on frame f: erasers cut what came before them, symmetry copies are placed with
+// the same matrices the export writes into <use transform>. pathFor(stroke) → Path2D.
+function paintList(c, list, f, pathFor){
+  for (const b of layerBlocks(list, f)) for (const [run, mats] of symRuns(b.items)) for (let k = -1; k < mats.length; k++){
+    if (k >= 0){ c.save(); c.transform(...mats[k]); }
+    for (const st of run) paintStroke(c, st, pathFor(st));
+    if (k >= 0) c.restore();
+  }
+  c.globalCompositeOperation = 'source-over';
 }
-// A stroke with no frame tag shows on every frame; a tagged stroke shows only on its frame.
-const inFrame = (st, f) => st.f === undefined || st.f === f;
-// The frame on screen: the frame being edited when paused in frame-by-frame mode, else the playhead.
-const dispFrame = () => (S.anim && !S.playing) ? S.cur : frame % S.frames;
-let allFrames = false, onionOn = true;
-// ---------- glitch (per layer) ----------
-// A glitched layer gets two colour-split ghosts behind it and two displaced slices on top, re-rolled every frame.
-// The same numbers drive the canvas preview, the GIF and the exported SVG. Pure red / cyan keep the SVG filter tiny and exact.
-const GLITCH_R = '#f00', GLITCH_C = '#0ff', GLITCH_BANDS = 3;
-function glitchBands(li){   // three bands spread over the layer's own height, so slices always cut through the drawing
-  const r = rand(S.seed + li * 7919 + 17); let lo = Infinity, hi = -Infinity;
-  for (const st of S.layers[li].strokes){ if (st.erase) continue; for (const pt of st.pts){ if (pt[1] < lo) lo = pt[1]; if (pt[1] > hi) hi = pt[1]; } }
-  if (!(hi > lo)){ lo = 0; hi = S.h; }
-  lo = Math.max(0, Math.floor(lo)); hi = Math.min(S.h, Math.ceil(hi)); const span = Math.max(24, hi - lo);
-  return Array.from({ length: GLITCH_BANDS }, (_, i) => {
-    const h = Math.max(6, Math.round(span * (0.07 + r() * 0.09)));
-    return { y: Math.max(0, Math.min(S.h - h, Math.round(lo + span * (i + 0.15 + r() * 0.7) / GLITCH_BANDS - h / 2))), h };
-  });
+function paintLayerInto(c, L, f, onion){
+  if (onion){
+    for (const [pf, a] of [[f - 1, 0.28], [f + 1, 0.14]]){
+      if (pf < 0 || pf >= S.frames) continue;
+      c.globalAlpha = a; paintList(c, L.strokes.filter(st => st.f === pf && !st.erase), pf, st => cachedPath(st, L, pf)); c.globalAlpha = 1;
+    }
+  }
+  paintList(c, L.strokes, f, st => cachedPath(st, L, f));
 }
-function glitchFrame(li, f){
-  const r = rand(S.seed + li * 7919 + (f + 1) * 104729);
-  const a = 2 + Math.round(r() * Math.max(2, S.w / 128));   // ghost offset, canvas px
-  const first = Math.floor(r() * GLITCH_BANDS), shift = () => (r() < 0.5 ? -1 : 1) * Math.round(S.w * (0.02 + r() * 0.06));
-  return { a, slices: [{ b: first, dx: shift() }, { b: (first + 1) % GLITCH_BANDS, dx: shift() }] };
+
+// Bitmap cache: "layer:frame" → canvas, least recently used first. The budget is a pixel count, so a big canvas keeps
+// fewer frames; with too little room for every frame, playback simply repaints the ones that fell out.
+// A bitmap is still good when the layer holds the very same stroke objects in the same order (strokes are never
+// edited in place) and the settings that shape them are unchanged, so nothing has to remember to invalidate it:
+// drawing a stroke repaints one layer, and undo repaints only the layers that actually differ.
+const bitmaps = new Map(), spare = [];
+const coarse = matchMedia('(pointer:coarse)').matches;
+function bitmapBudget(){ return Math.max(S.layers.length + 1, Math.floor((coarse ? 24e6 : 72e6) / Math.max(1, cv.width * cv.height))); }
+function dropBitmaps(){ for (const e of bitmaps.values()) spare.push(e.cv); bitmaps.clear(); spare.length = Math.min(spare.length, 4); }
+function layerBitmap(li, f, onion){
+  const L = S.layers[li], key = li + ':' + f, stamp = layerAmp(L, S) + '|' + S.frames + '|' + S.seed + '|' + cv.width + 'x' + cv.height + (onion ? '|o' : '');
+  let e = bitmaps.get(key);
+  if (e){ bitmaps.delete(key); const r = e.refs, n = L.strokes; if (e.stamp === stamp && r.length === n.length && r.every((st, i) => st === n[i])){ bitmaps.set(key, e); return e.cv; } }
+  else {
+    const room = bitmapBudget();
+    while (bitmaps.size >= room){ const old = bitmaps.keys().next().value; spare.push(bitmaps.get(old).cv); bitmaps.delete(old); }
+    e = { cv: spare.pop() || document.createElement('canvas') };
+  }
+  const o = e.cv; if (o.width !== cv.width || o.height !== cv.height){ o.width = cv.width; o.height = cv.height; }
+  const oc = o.getContext('2d');
+  oc.setTransform(1, 0, 0, 1, 0, 0); oc.globalCompositeOperation = 'source-over'; oc.globalAlpha = 1; oc.clearRect(0, 0, o.width, o.height);
+  oc.scale(dpr, dpr); paintLayerInto(oc, L, f, onion);
+  e.stamp = stamp; e.refs = L.strokes.slice(); bitmaps.set(key, e); return o;
 }
-// Layer opacity: undefined means fully opaque. The layer is composited as a whole, so overlapping strokes do not darken each other.
-const layerAlpha = L => (L && typeof L.opacity === 'number') ? Math.max(0.05, Math.min(1, L.opacity)) : 1;
-const alphaAttr = a => String(+a.toFixed(2)).replace(/^0\./, '.');
+let scratchC = null;
+function scratchFrom(src){   // a throwaway copy of a layer bitmap to draw in-progress strokes onto
+  if (!scratchC) scratchC = document.createElement('canvas');
+  if (scratchC.width !== cv.width || scratchC.height !== cv.height){ scratchC.width = cv.width; scratchC.height = cv.height; }
+  const c = scratchC.getContext('2d');
+  c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'copy';
+  if (src) c.drawImage(src, 0, 0); else c.clearRect(0, 0, scratchC.width, scratchC.height);
+  c.globalCompositeOperation = 'source-over'; c.scale(dpr, dpr); return c;
+}
+// Hooks other parts of the editor fill in:
+//   liveStrokes(li)  → strokes in progress to paint on top of layer li (the pen stroke under the pointer)
+//   previewLayer(li) → { list, fresh } : a whole replacement stroke list for layer li while something on it is being
+//                      dragged; fresh is the Set of strokes in it that are new this instant (not cached)
+//   drawOverlay(ctx) → guides and handles, drawn last. They exist only on screen: exports never read this canvas.
+const liveStrokes = li => (live && li === S.active) ? (Array.isArray(live) ? live : [live]) : null;
+let previewLayer = () => null, drawOverlay = null;
+
 let tintC = null;
 function drawGlitch(target, src, li, f, k, alpha = 1){   // src: the rendered layer; k: device px per canvas px; alpha: the layer's opacity
-  const g = glitchFrame(li, f), bands = glitchBands(li), W = src.width, H = src.height;
+  const g = glitchFrame(S, li, f), bands = glitchBands(S, li), W = src.width, H = src.height;
   if (!tintC) tintC = document.createElement('canvas');
   if (tintC.width !== W || tintC.height !== H){ tintC.width = W; tintC.height = H; }
   const tc = tintC.getContext('2d');
@@ -603,27 +1277,22 @@ function drawGlitch(target, src, li, f, k, alpha = 1){   // src: the rendered la
   target.globalAlpha = 1;
 }
 function draw(){
-  if (!cache) buildCache();
+  dirty = false;
   const f = dispFrame();
   const onion = S.anim && !S.playing && onionOn && !viewing;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
   ctx.fillStyle = S.bg; ctx.fillRect(0, 0, cv.width, cv.height);
   S.layers.forEach((L, li) => {
     if (!L.visible) return;
-    const o = offCanvas(li), oc = o.getContext('2d');
-    oc.setTransform(1, 0, 0, 1, 0, 0); oc.globalCompositeOperation = 'source-over'; oc.clearRect(0, 0, o.width, o.height);
-    oc.scale(dpr, dpr);
-    if (onion){
-      for (const [pf, a] of [[f - 1, 0.28], [f + 1, 0.14]]){
-        if (pf < 0 || pf >= S.frames) continue;
-        oc.globalAlpha = a;
-        for (const e of cache[li]) if (e.st.f === pf && !e.st.erase) paintStroke(oc, e.st, e.paths[pf]);
-        oc.globalAlpha = 1;
-      }
+    const swap = previewLayer(li), extra = liveStrokes(li);
+    if (!L.strokes.length && !swap && !extra) return;
+    let o;
+    if (swap){ const c = scratchFrom(null); paintList(c, swap.list, f, st => swap.fresh.has(st) ? freshPath(st, L, f) : cachedPath(st, L, f)); o = scratchC; }
+    else {
+      o = layerBitmap(li, f, onion);
+      if (extra){ const c = scratchFrom(o); paintList(c, extra, f, st => freshPath(st, L, f)); o = scratchC; }
     }
-    for (const e of cache[li]) if (inFrame(e.st, f)) paintStroke(oc, e.st, e.paths[f]);
-    if (live && li === S.active) paintStroke(oc, live, new Path2D(framePaths(live, li * 100000 + L.strokes.length, layerAmp(L))[f]));
     if (L.glitch) drawGlitch(ctx, o, li, f, dpr, layerAlpha(L)); else { ctx.globalAlpha = layerAlpha(L); ctx.drawImage(o, 0, 0); ctx.globalAlpha = 1; }
   });
   if (flashOn){ ctx.fillStyle = 'rgba(255,60,40,.55)'; ctx.fillRect(0, 0, cv.width, cv.height); }
@@ -633,6 +1302,7 @@ function draw(){
     ctx.fillText('draw here', S.w / 2, S.h / 2 - S.w / 40); ctx.font = Math.round(S.w / 40) + 'px "Pixelify Sans", monospace';
     ctx.fillText('press ? for shortcuts', S.w / 2, S.h / 2 + S.w / 40); ctx.restore();
   }
+  if (drawOverlay && !viewing){ ctx.save(); ctx.scale(dpr, dpr); drawOverlay(ctx); ctx.restore(); }
 }
 let flashOn = false;
 function flashCanvas(){
@@ -642,8 +1312,11 @@ function flashCanvas(){
 }
 const FULL_HINT = 'Undo a stroke, use Fit to 48 KB, or lower Frames';
 const FULL_MSG = 'Canvas is full — 96 KB reached. ' + FULL_HINT;
+// One animation-frame loop: advance the playhead at the piece's speed, and repaint at most once per display frame
+// when something asked for it. Nothing is painted while the tab is hidden.
 function loop(t){
-  if (S.playing && t - lastTick >= 1000 / S.fps){ lastTick = t; frame++; draw(); }
+  if (S.playing && t - lastTick >= 1000 / S.fps){ lastTick = t; frame++; dirty = true; }
+  if (dirty && !document.hidden) draw();
   requestAnimationFrame(loop);
 }
 function fitCanvas(){
@@ -660,7 +1333,8 @@ function fitCanvas(){
   if (cssW * dpr / sc > 4096 || cssH * dpr / sc > 4096) dpr = 4096 / Math.max(S.w, S.h);
   // Zoomed in: render more pixels so lines stay sharp, within a size phones can afford.
   if (view.z > 1) dpr = Math.max(dpr, Math.min(dpr * view.z, 2560 / Math.max(S.w, S.h)));
-  cv.width = Math.round(S.w * dpr); cv.height = Math.round(S.h * dpr);
+  const w = Math.round(S.w * dpr), h = Math.round(S.h * dpr);
+  if (cv.width !== w || cv.height !== h){ cv.width = w; cv.height = h; dropBitmaps(); }
   applyView(); draw();
 }
 // ---------- full screen ----------
@@ -687,7 +1361,7 @@ function boundaryMask(){
   S.layers.forEach(L => {
     if (!L.visible || !L.strokes.length) return;
     tc.globalCompositeOperation = 'source-over'; tc.clearRect(0, 0, W, H);
-    for (const st of L.strokes) if (!st.fill && inFrame(st, dispFrame())) paintStroke(tc, st.erase ? st : { ...st, color: '#000' }, new Path2D(basePath(st)));
+    paintList(tc, L.strokes.filter(st => !st.fill), dispFrame(), st => new Path2D(basePath(st)));
     mc.globalCompositeOperation = 'source-over'; mc.drawImage(t, 0, 0);
   });
   const d = mc.getImageData(0, 0, W, H).data, mask = new Uint8Array(W * H);
@@ -735,17 +1409,6 @@ function traceRegion(reg){
   }
   return loops;
 }
-function simplifyClosed(pts, eps){
-  if (pts.length < 4) return pts;
-  let far = 0, fd = -1;
-  for (let i = 1; i < pts.length; i++){ const d = Math.hypot(pts[i][0] - pts[0][0], pts[i][1] - pts[0][1]); if (d > fd){ fd = d; far = i; } }
-  const a = simplify(pts.slice(0, far + 1), eps), b = simplify(pts.slice(far).concat([pts[0]]), eps);
-  return a.slice(0, -1).concat(b.slice(0, -1));
-}
-const ringArea = p => { let a = 0; for (let i = 0, n = p.length; i < n; i++){ const [x0, y0] = p[i], [x1, y1] = p[(i + 1) % n]; a += x0 * y1 - x1 * y0; } return a / 2; };
-const ringLength = p => { let l = 0; for (let i = 0, n = p.length; i < n; i++){ const [x0, y0] = p[i], [x1, y1] = p[(i + 1) % n]; l += Math.hypot(x1 - x0, y1 - y0); } return l; };
-const hitCtx = document.createElement('canvas').getContext('2d');
-const hitFill = (st, p) => hitCtx.isPointInPath(new Path2D(basePath(st)), p[0], p[1], 'evenodd');
 function bucketAt(p){
   const L = layer(), x = Math.floor(p[0]), y = Math.floor(p[1]);
   if (x < 0 || y < 0 || x >= S.w || y >= S.h) return;
@@ -756,25 +1419,25 @@ function bucketAt(p){
   // If new strokes have since carved a smaller region out of it, a new fill is made for just that region.
   for (let i = L.strokes.length - 1; i >= 0; i--){
     const st = L.strokes[i];
-    if (!st.fill || !inFrame(st, dispFrame()) || !hitFill(st, p)) continue;
+    if (!st.fill || !inFrame(st, dispFrame()) || !hitStroke(st, p, 0)) continue;
     // Raster vs polygon differ by about half a pixel along the perimeter; anything carved out beyond that is real.
     const all = rings(st), fillArea = Math.abs(ringArea(st.pts)) - all.slice(1).reduce((a, h) => a + Math.abs(ringArea(h)), 0);
     const tol = 0.6 * all.reduce((a, r) => a + ringLength(r), 0) + 32;
     if (fillArea - reg.count > tol) break;
     if (st.color === S.color){ toast('Already that colour'); return; }
-    L.ops.push({ t: 'recolor', idx: i, from: st.color, to: S.color }); L.redo = []; st.color = S.color; invalidate(); draw(); return;
+    L.strokes[i] = { ...st, color: S.color }; invalidate(); draw(); return;
   }
   const loops = traceRegion(reg).map(l => simplifyClosed(l, FILL_EPS)).filter(l => l.length >= 3 && Math.abs(ringArea(l)) >= 4);
   if (!loops.length) return;
   loops.sort((a, b) => Math.abs(ringArea(b)) - Math.abs(ringArea(a)));
-  const st = { color: S.color, size: 2, fill: true, pts: loops[0], closed: true, sharp: true };
+  const st = { color: S.color, size: 2, fill: true, pts: loops[0], closed: true, sharp: true, j: newSeed() };
   if (S.anim && !allFrames) st.f = S.cur;
   if (loops.length > 1) st.holes = loops.slice(1);
   // Fills sit beneath this layer's strokes, above its earlier fills.
   const first = L.strokes.findIndex(s => !s.fill), at = first < 0 ? L.strokes.length : first;
   L.strokes.splice(at, 0, st);
   if (budgetBytes() > LIMIT()){ L.strokes.splice(at, 1); flashCanvas(); toast('That fill would go over 96 KB. ' + FULL_HINT); return; }
-  L.ops.push({ t: 'insert', idx: at }); L.redo = []; invalidate(); draw();
+  invalidate(); draw();
 }
 // ---------- input ----------
 let drawing = false, start = null, raw = [], moving = false, moved = [0, 0];
@@ -801,7 +1464,7 @@ const sharpen = () => { clearTimeout(sharpT); sharpT = setTimeout(fitCanvas, 160
 $('zoomReset').addEventListener('click', () => { view.z = 1; view.x = view.y = 0; fitCanvas(); });
 const touches = new Map(); let pinch = null, pendingFill = null;
 function abortStroke(){   // a second finger landed: whatever the first finger began was not a stroke
-  if (moving){ translateLayer(layer(), -moved[0], -moved[1], moveFrame()); moving = false; cache = null; }
+  if (moving){ translateLayer(layer(), -moved[0], -moved[1], moveFrame()); moving = false; }
   drawing = false; live = null; pendingFill = null; draw();
 }
 // Registered before the drawing handlers so a pinch can swallow its own events.
@@ -847,7 +1510,8 @@ cv.addEventListener('pointerdown', e => {
   if (S.tool === 'fill'){ e.preventDefault(); if (e.pointerType === 'touch') pendingFill = { id: e.pointerId, p: pos(e) }; else bucketAt(pos(e)); return; }
   e.preventDefault(); cv.setPointerCapture(e.pointerId);
   drawing = true; start = pos(e); raw = [start];
-  live = { color: S.color, size: S.size, erase: S.tool === 'eraser', pts: [start], closed: false, sharp: false };
+  live = { color: S.color, size: S.size, pts: [start], closed: false, sharp: false, j: newSeed() };
+  if (S.tool === 'eraser') live.erase = true;
   if (S.anim && !allFrames) live.f = S.cur;
   draw();
 });
@@ -857,24 +1521,24 @@ function applyMove(p){
 }
 function dragMove(e){
   const p = pos(e), dx = Math.round(p[0] - start[0]) - moved[0], dy = Math.round(p[1] - start[1]) - moved[1];
-  if (dx || dy){ translateLayer(layer(), dx, dy, moveFrame()); moved[0] += dx; moved[1] += dy; cache = null; draw(); }
+  if (dx || dy){ translateLayer(layer(), dx, dy, moveFrame()); moved[0] += dx; moved[1] += dy; requestDraw(); }
 }
 cv.addEventListener('pointermove', e => {
   if (moving){ dragMove(e); return; }
-  if (!drawing) return; applyMove(pos(e)); if (!S.playing) draw();
+  if (!drawing) return; applyMove(pos(e)); requestDraw();   // repainted on the next display frame, not once per event
 });
 cv.addEventListener('pointerup', e => {
   if (pendingFill && pendingFill.id === e.pointerId){ const f = pendingFill; pendingFill = null; bucketAt(f.p); return; }
-  if (moving){ dragMove(e); moving = false; if (moved[0] || moved[1]) recordMove(layer(), moved[0], moved[1]); invalidate(); draw(); return; }
+  if (moving){ dragMove(e); moving = false; if (moved[0] || moved[1]) invalidate(); draw(); return; }
   if (!drawing) return; drawing = false;
   applyMove(pos(e));
   live.pts = live.pts.map(([x, y]) => [Math.round(x), Math.round(y)]);
-  const L = layer(); L.strokes.push(live); live = null;
-  if (budgetBytes() > LIMIT()){ L.strokes.pop(); flashCanvas(); toast('That stroke would go over 96 KB. ' + FULL_HINT); return; }
-  L.ops.push({ t: 'stroke' }); L.redo = []; invalidate(); draw();
+  const L = layer(); L.strokes.push(live); live = null; touch();
+  if (budgetBytes() > LIMIT()){ L.strokes.pop(); touch(); flashCanvas(); toast('That stroke would go over 96 KB. ' + FULL_HINT); return; }
+  invalidate(); draw();
 });
 cv.addEventListener('pointercancel', () => {
-  if (moving){ moving = false; if (moved[0] || moved[1]) recordMove(layer(), moved[0], moved[1]); invalidate(); }
+  if (moving){ moving = false; if (moved[0] || moved[1]) invalidate(); }
   drawing = false; live = null; pendingFill = null; draw();
 });
 // ---------- in-page dialogs (styled to match the app; also work where native confirm/prompt are blocked) ----------
@@ -1096,21 +1760,27 @@ function bindRange(id, key, out, after){
 bindRange('size', 'size', 'sizeOut');
 let wigScope = 'all'; // 'all' edits the global Amount (and clears per-layer overrides); 'layer' edits only the selected layer
 function syncAmpSlider(){
-  const v = wigScope === 'layer' ? layerAmp(layer()) : S.amp;
+  const v = wigScope === 'layer' ? layerAmp(layer(), S) : S.amp;
   $('amp').value = v; $('ampOut').value = v;
   $('wigScope').textContent = wigScope === 'layer' ? 'This layer' : 'All layers';
   $('wigScope').setAttribute('aria-pressed', String(wigScope === 'layer'));
 }
+// Sliders that change the document update the picture while they move and count as one undo step when released.
 $('amp').addEventListener('input', e => {
   const v = +e.target.value; $('ampOut').value = v;
   if (wigScope === 'layer') layer().amp = v;
   else { S.amp = v; S.layers.forEach(L => { delete L.amp; }); }
-  renderLayers(); invalidate(); draw();
+  touch(); draw();
 });
+$('amp').addEventListener('change', () => { renderLayers(); invalidate(); draw(); });
 $('wigScope').addEventListener('click', () => { wigScope = wigScope === 'all' ? 'layer' : 'all'; syncAmpSlider(); });
-bindRange('fps', 'fps', 'fpsOut', autosave);
-bindRange('frames', 'frames', 'framesOut', () => { S.cur = Math.min(S.cur, S.frames - 1); renderFrames(); invalidate(); draw(); });
-['input', 'change'].forEach(ev => $('bg').addEventListener(ev, e => { if (S.bg === e.target.value) return; S.bg = e.target.value; invalidate(); draw(); }));
+bindRange('fps', 'fps', 'fpsOut');
+$('fps').addEventListener('change', () => invalidate());
+bindRange('frames', 'frames', 'framesOut', () => { S.cur = Math.min(S.cur, S.frames - 1); renderFrames(); touch(); draw(); });
+$('frames').addEventListener('change', () => { invalidate(); draw(); });
+// Safari's colour picker fires only "change"; Chrome fires "input" while the picker is open and "change" when it closes.
+$('bg').addEventListener('input', e => { S.bg = e.target.value; touch(); draw(); });
+$('bg').addEventListener('change', e => { S.bg = e.target.value; invalidate(); draw(); });
 $('play').addEventListener('click', e => {
   S.playing = !S.playing; e.target.textContent = S.playing ? 'Pause' : 'Play';
   e.target.setAttribute('aria-pressed', String(S.playing));
@@ -1119,7 +1789,6 @@ $('play').addEventListener('click', e => {
   renderFrames(); draw();
 });
 $('fplay').addEventListener('click', () => $('play').click());
-function totalStrokes(){ return S.layers.reduce((n, L) => n + L.strokes.length, 0); }
 // ---------- frame-by-frame mode ----------
 const frameHasInk = f => S.layers.some(L => L.strokes.some(st => st.f === f));
 function renderFrames(){
@@ -1141,14 +1810,13 @@ function selectFrame(f){
   frame = S.cur; renderFrames(); draw(); autosave();
 }
 function setFrameCount(n){ S.frames = n; $('frames').value = n; $('framesOut').value = n; S.cur = Math.min(S.cur, n - 1); }
-function resetHistory(){ S.layers.forEach(L => { L.ops = L.strokes.map(() => ({ t: 'stroke' })); L.redo = []; }); }
-function shiftFrames(from, by){ S.layers.forEach(L => L.strokes.forEach(st => { if (st.f !== undefined && st.f >= from) st.f += by; })); }
+function shiftFrames(from, by){ S.layers.forEach(L => { L.strokes = L.strokes.map(st => (st.f !== undefined && st.f >= from) ? { ...st, f: st.f + by } : st); }); }
 function addFrame(dup){
   if (S.frames >= 12){ toast('12 frames is the most this export format handles well'); return; }
   const src = S.cur, dst = S.cur + 1;
   shiftFrames(dst, 1);
-  if (dup) S.layers.forEach(L => { const out = []; for (const st of L.strokes){ out.push(st); if (st.f === src) out.push({ ...JSON.parse(JSON.stringify(st)), f: dst }); } L.strokes = out; });
-  setFrameCount(S.frames + 1); S.cur = dst; resetHistory(); frame = S.cur; renderFrames(); invalidate(); draw();
+  if (dup) S.layers.forEach(L => { const out = []; for (const st of L.strokes){ out.push(st); if (st.f === src) out.push({ ...st, f: dst }); } L.strokes = out; });
+  setFrameCount(S.frames + 1); S.cur = dst; frame = S.cur; renderFrames(); invalidate(); draw();
   toast(dup ? 'Frame duplicated' : 'Frame added');
 }
 async function deleteFrame(){
@@ -1156,12 +1824,12 @@ async function deleteFrame(){
   const f = S.cur, n = S.layers.reduce((k, L) => k + L.strokes.filter(st => st.f === f).length, 0);
   if (n && !(await ask('Delete frame ' + (f + 1) + ' and its ' + n + ' stroke' + (n === 1 ? '' : 's') + '?'))) return;
   S.layers.forEach(L => { L.strokes = L.strokes.filter(st => st.f !== f); });
-  shiftFrames(f + 1, -1); setFrameCount(S.frames - 1); S.cur = Math.min(f, S.frames - 1); resetHistory(); frame = S.cur; renderFrames(); invalidate(); draw();
+  shiftFrames(f + 1, -1); setFrameCount(S.frames - 1); S.cur = Math.min(f, S.frames - 1); frame = S.cur; renderFrames(); invalidate(); draw();
 }
 $('animMode').addEventListener('click', () => {
   S.anim = !S.anim; document.body.classList.toggle('anim', S.anim); $('animMode').setAttribute('aria-pressed', String(S.anim));
   if (S.anim){ S.cur = Math.min(frame % S.frames, S.frames - 1); if (S.playing) $('play').click(); frame = S.cur; toast('Frame-by-frame: draw on frame ' + (S.cur + 1) + '. Use All frames for backgrounds.'); }
-  renderFrames(); fitCanvas(); autosave();
+  renderFrames(); fitCanvas(); invalidate();
 });
 $('frPrev').addEventListener('click', () => selectFrame(S.cur - 1));
 $('frNext').addEventListener('click', () => selectFrame(S.cur + 1));
@@ -1173,11 +1841,11 @@ $('onion').addEventListener('click', () => { onionOn = !onionOn; renderFrames();
 $('dims').addEventListener('change', async e => {
   const [w, h] = e.target.value.split(',').map(Number);
   if (totalStrokes() && !(await ask('Changing size clears all layers. Continue?'))) { e.target.value = S.w + ',' + S.h; return; }
-  S.w = w; S.h = h; S.layers.forEach(L => { L.strokes = []; L.ops = []; L.redo = []; }); invalidate(); fitCanvas();
+  S.w = w; S.h = h; S.layers.forEach(L => { L.strokes = []; }); invalidate(); fitCanvas();
 });
-$('undo').addEventListener('click', () => { undo(layer()); invalidate(); draw(); });
-$('redo').addEventListener('click', () => { redo(layer()); invalidate(); draw(); });
-$('clear').addEventListener('click', async () => { const L = layer(); if (!L.strokes.length || await ask('Clear layer "' + L.name + '"?')) { L.strokes = []; L.ops = []; L.redo = []; invalidate(); draw(); } });
+$('undo').addEventListener('click', undoDoc);
+$('redo').addEventListener('click', redoDoc);
+$('clear').addEventListener('click', async () => { const L = layer(); if (!L.strokes.length || await ask('Clear layer "' + L.name + '"?')) { L.strokes = []; invalidate(); draw(); } });
 window.addEventListener('keydown', e => {
   if (e.key.toLowerCase() === 'f' && !e.metaKey && !e.ctrlKey && !e.altKey && !(e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range')){ e.preventDefault(); toggleFullscreen(); return; }
   if (viewing) return;
@@ -1199,8 +1867,6 @@ window.addEventListener('keydown', e => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's'){ e.preventDefault(); $('saveProj').click(); }
 });
 if (matchMedia('(prefers-reduced-motion: reduce)').matches){ S.playing = false; $('play').textContent = 'Play'; $('play').setAttribute('aria-pressed', 'false'); }
-
-function syncHistoryButtons(){ const L = layer(); if (!L) return; $('undo').disabled = !L.ops.length; $('redo').disabled = !L.redo.length; }
 // ---------- layers ----------
 function renderLayers(){
   const box = $('layers'); box.innerHTML = '';
@@ -1215,7 +1881,7 @@ function renderLayers(){
     if (layerAlpha(L) < 1){ const w = document.createElement('span'); w.className = 'wig'; w.textContent = Math.round(layerAlpha(L) * 100) + '%'; w.title = 'This layer is ' + w.textContent + ' opaque'; b.appendChild(w); }
     if (L.glitch){ const w = document.createElement('span'); w.className = 'wig'; w.textContent = 'glitch'; w.title = 'This layer is glitched'; b.appendChild(w); }
     if (typeof L.amp === 'number'){ const w = document.createElement('span'); w.className = 'wig'; w.textContent = '~' + L.amp; w.title = 'This layer wiggles ' + L.amp + ' (others ' + S.amp + ')'; b.appendChild(w); }
-    b.addEventListener('click', () => { S.active = i; renderLayers(); syncHistoryButtons(); syncAmpSlider(); });
+    b.addEventListener('click', () => { S.active = i; renderLayers(); syncAmpSlider(); });
     b.firstChild.title = L.visible ? 'Hide layer' : 'Show layer';
     b.firstChild.addEventListener('click', e => { e.stopPropagation(); L.visible = !L.visible; if (i === S.active) $('toggleLayer').textContent = L.visible ? 'Hide' : 'Show'; renderLayers(); invalidate(); draw(); });
     box.appendChild(b);
@@ -1231,7 +1897,7 @@ $('addLayer').addEventListener('click', () => {
 });
 $('toggleLayer').addEventListener('click', () => { layer().visible = !layer().visible; renderLayers(); invalidate(); draw(); });
 // Opacity: live while dragging, committed (saved, size re-checked) on release.
-$('layerOpacity').addEventListener('input', e => { const v = +e.target.value, L = layer(); if (v >= 100) delete L.opacity; else L.opacity = v / 100; $('layerOpacityOut').value = v + '%'; draw(); });
+$('layerOpacity').addEventListener('input', e => { const v = +e.target.value, L = layer(); if (v >= 100) delete L.opacity; else L.opacity = v / 100; $('layerOpacityOut').value = v + '%'; touch(); draw(); });
 $('layerOpacity').addEventListener('change', () => {
   const L = layer();
   if (L.opacity != null && budgetBytes() > LIMIT()){ delete L.opacity; flashCanvas(); toast('That would go over 96 KB. ' + FULL_HINT); }
@@ -1244,7 +1910,7 @@ $('glitchLayer').addEventListener('click', () => {
 });
 $('layerUp').addEventListener('click', () => { const i = S.active; if (i < S.layers.length - 1){ [S.layers[i], S.layers[i + 1]] = [S.layers[i + 1], S.layers[i]]; S.active++; renderLayers(); invalidate(); draw(); } });
 $('layerDown').addEventListener('click', () => { const i = S.active; if (i > 0){ [S.layers[i], S.layers[i - 1]] = [S.layers[i - 1], S.layers[i]]; S.active--; renderLayers(); invalidate(); draw(); } });
-$('renameLayer').addEventListener('click', async () => { const n = await askText('Layer name', layer().name); if (n && n.trim()){ layer().name = n.trim().slice(0, 24); renderLayers(); autosave(); } });
+$('renameLayer').addEventListener('click', async () => { const n = await askText('Layer name', layer().name); if (n && n.trim()){ layer().name = n.trim().slice(0, 24); renderLayers(); invalidate(); } });
 $('delLayer').addEventListener('click', async () => {
   if (S.layers.length < 2) return;
   const L = layer();
@@ -1252,22 +1918,15 @@ $('delLayer').addEventListener('click', async () => {
   S.layers.splice(S.active, 1); S.active = Math.max(0, S.active - 1); renderLayers(); invalidate(); draw();
 });
 // ---------- project save / open ----------
-function projectJSON(){
-  return JSON.stringify({ app: 'chainpainter', v: 2, name: S.name, desc: S.desc, abxChain: S.abxChain, anim: S.anim, cur: S.cur, w: S.w, h: S.h, bg: S.bg, amp: S.amp, fps: S.fps, frames: S.frames, seed: S.seed,
-    layers: S.layers.map(L => ({ name: L.name, visible: L.visible, strokes: L.strokes, ...(typeof L.amp === 'number' ? { amp: L.amp } : {}), ...(L.glitch ? { glitch: true } : {}), ...(layerAlpha(L) < 1 ? { opacity: layerAlpha(L) } : {}) })) });
-}
+function projectJSON(){ return JSON.stringify(serializeDoc(S)); }
+// Everything that comes from outside (a file, a share link, browser storage) is validated and brought up to the
+// current format by cleanProject() before it touches the editor.
 function loadProject(obj){
-  if (!obj || !['chainpainter', 'wiggle-paint'].includes(obj.app) || !Array.isArray(obj.layers)) throw new Error('Not a ChainPainter project');
-  S.w = +obj.w || 512; S.h = +obj.h || 512; S.bg = obj.bg || '#fbfaf3'; S.name = obj.name || 'untitled'; S.desc = typeof obj.desc === 'string' ? obj.desc : '';
-  S.abxChain = ['ethereum', 'base', 'arbitrum', 'base-sepolia', 'sepolia'].includes(obj.abxChain) ? obj.abxChain : 'ethereum';
-  S.amp = obj.amp ?? 2; S.fps = obj.fps ?? 8; S.frames = Math.max(2, Math.min(12, obj.frames ?? 3)); S.seed = obj.seed ?? ((Math.random() * 1e9) | 0);
-  S.anim = !!obj.anim; S.cur = Math.max(0, Math.min(S.frames - 1, obj.cur | 0));
-  S.layers = obj.layers.map((L, i) => ({ name: L.name || 'Layer ' + (i + 1), visible: L.visible !== false, strokes: Array.isArray(L.strokes) ? L.strokes : [], redo: [], ops: (Array.isArray(L.strokes) ? L.strokes : []).map(() => ({ t: 'stroke' })), ...(typeof L.amp === 'number' ? { amp: L.amp } : {}), ...(L.glitch ? { glitch: true } : {}), ...(typeof L.opacity === 'number' && L.opacity > 0 && L.opacity < 1 ? { opacity: L.opacity } : {}) }));
-  if (!S.layers.length) S.layers = [newLayer('Layer 1')];
-  S.active = Math.min(S.layers.length - 1, obj.active ?? S.layers.length - 1);
-  syncControls();
+  const doc = cleanProject(obj);
+  for (const k of ['w', 'h', 'bg', 'name', 'desc', 'abxChain', 'amp', 'fps', 'frames', 'seed', 'anim', 'cur', 'layers', 'active']) S[k] = doc[k];
+  syncControls(true); resetHistory();
 }
-function syncControls(){
+function syncControls(resized = true){
   syncAmpSlider(); $('fps').value = S.fps; $('fpsOut').value = S.fps;
   $('frames').value = S.frames; $('framesOut').value = S.frames; $('bg').value = S.bg;
   document.body.classList.toggle('anim', S.anim); $('animMode').setAttribute('aria-pressed', String(S.anim)); frame = S.cur; renderFrames();
@@ -1275,11 +1934,11 @@ function syncControls(){
   $('tokName').value = S.name === 'untitled' ? '' : S.name; $('tokDesc').value = S.desc;
   $('abxChain').value = S.abxChain;
   const d = S.w + ',' + S.h; if ([...$('dims').options].some(o => o.value === d)) $('dims').value = d;
-  renderLayers(); cache = null; fitCanvas(); updateStat();
+  renderLayers(); touch(); if (resized) fitCanvas(); updateStat();
 }
 function freshProject(){
-  S.layers = [newLayer('Layer 1')]; S.active = 0; S.name = 'untitled'; S.desc = ''; S.anim = false; S.cur = 0; S.seed = (Math.random() * 1e9) | 0;
-  syncControls(); autosave();
+  S.layers = [newLayer('Layer 1')]; S.active = 0; S.name = 'untitled'; S.desc = ''; S.anim = false; S.cur = 0; S.seed = newSeed();
+  syncControls(); resetHistory(); autosave();
 }
 // Autosave to this browser so a refresh doesn't lose work (per-viewer convenience only).
 let autoT = null;
@@ -1303,73 +1962,13 @@ $('fileIn').addEventListener('change', e => {
   rd.readAsText(f); e.target.value = '';
 });
 // ---------- SVG export ----------
-// Self-contained SMIL animation: each path cycles its jittered frames. Eraser strokes become a per-layer mask.
-// The drawing is written once per frame as a frame group; one <animate> per group toggles which is displayed.
-// Frame 0 is the static fallback. Inside a frame, consecutive strokes with the same colour and width share
-// a <g> so the attributes aren't repeated per path. Eraser strokes become a per-layer, per-frame mask.
-function toSVG(){
-  const hasFrames = S.layers.some(L => L.visible && L.strokes.some(st => st.f !== undefined));
-  const animated = S.frames > 1 && (hasFrames || S.layers.some(L => L.visible && (layerAmp(L) > 0 || L.glitch))), F = animated ? S.frames : 1;
-  const dur = (F / S.fps).toFixed(3);
-  const layers = S.layers.map((L, li) => ({ L, li, paths: L.strokes.map((st, i) => framePaths(st, li * 100000 + i, layerAmp(L))) }))
-    .filter(x => x.L.visible && x.L.strokes.some(st => !st.erase));
-  // Emit strokes as colour/width runs; a run may continue across layers when nothing separates them.
-  function runs(items, colored){
-    let out = '', cur = null;
-    for (const { st, d } of items){
-      const key = st.fill ? 'F' + st.color : (colored ? st.color : '') + '|' + st.size;
-      if (key !== cur){
-        if (cur !== null) out += '</g>';
-        out += st.fill ? `<g fill="${st.color}" fill-rule="evenodd" stroke="${st.color}" stroke-width="2">` : `<g${colored ? ` stroke="${st.color}"` : ''} stroke-width="${st.size}">`;
-        cur = key;
-      }
-      out += `<path d="${d}"/>`;
-    }
-    return cur === null ? '' : out + '</g>';
-  }
-  let defs = '', body = '';
-  const usedBands = new Set();   // "layer:band" clip paths the glitch slices reference
-  for (let f = 0; f < F; f++){
-    let frame = '', pending = [];
-    const flush = () => { frame += runs(pending, true); pending = []; };
-    layers.forEach(({ L, li, paths }) => {
-      const paints = [], erases = [];
-      L.strokes.forEach((st, i) => { if (inFrame(st, f)) (st.erase ? erases : paints).push({ st, d: paths[i][f] }); });
-      const glitch = L.glitch && paints.length, alpha = layerAlpha(L);
-      if (!erases.length && !glitch && (alpha === 1 || !paints.length)){ pending.push(...paints); return; }
-      flush();
-      const id = `m${li + 1}f${f}`, gid = `g${li + 1}f${f}`;
-      if (erases.length) defs += `<mask id="${id}"><rect width="${S.w}" height="${S.h}" fill="#fff"/><g stroke="#000">${runs(erases, false)}</g></mask>`;
-      // Group opacity fades the layer as one image; the glitch copies reference this group, so they fade with it.
-      const group = `<g${glitch ? ` id="${gid}"` : ''}${alpha < 1 ? ` opacity="${alphaAttr(alpha)}"` : ''}${erases.length ? ` mask="url(#${id})"` : ''}>${runs(paints, true)}</g>`;
-      if (!glitch){ frame += group; return; }
-      // Glitch: red and cyan ghosts behind the layer, the layer itself, then displaced slices of it on top.
-      const g = glitchFrame(li, f);
-      frame += `<use href="#${gid}" x="${-g.a}" filter="url(#gr)"/><use href="#${gid}" x="${g.a}" filter="url(#gc)"/>` + group
-        + g.slices.map(sl => { usedBands.add(li + ':' + sl.b); return `<use href="#${gid}" x="${sl.dx}" clip-path="url(#c${li + 1}b${sl.b})"/>`; }).join('');
-    });
-    flush();
-    if (animated){
-      const vis = Array.from({ length: F }, (_, k) => k === f ? 'inline' : 'none').join(';');
-      body += `<g${f ? ' display="none"' : ''}><animate attributeName="display" values="${vis}" dur="${dur}s" calcMode="discrete" repeatCount="indefinite"/>${frame}</g>`;
-    } else body += frame;
-  }
-  if (usedBands.size){
-    const region = `filterUnits="userSpaceOnUse" x="0" y="0" width="${S.w}" height="${S.h}"`;
-    defs += `<filter id="gr" ${region}><feColorMatrix values="0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 .8 0"/></filter><filter id="gc" ${region}><feColorMatrix values="0 0 0 0 0 0 0 0 0 1 0 0 0 0 1 0 0 0 .8 0"/></filter>`;
-    [...usedBands].sort().forEach(key => { const [li, b] = key.split(':').map(Number), band = glitchBands(li)[b];
-      defs += `<clipPath id="c${li + 1}b${b}"><rect x="${-S.w}" y="${band.y}" width="${3 * S.w}" height="${band.h}"/></clipPath>`; });
-  }
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${S.w} ${S.h}" width="${S.w}" height="${S.h}" fill="none" stroke-linecap="round" stroke-linejoin="round">`
-    + (defs ? `<defs>${defs}</defs>` : '')
-    + `<rect width="${S.w}" height="${S.h}" fill="${S.bg}"/>${body}</svg>`;
-}
+// The exporter is lib/svg.js; here it is fed the cached path data, so writing the SVG is mostly string joining.
+function toSVG(){ return buildSVG(S, dOf); }
 function updateStat(){
   const svg = toSVG();
   const bytes = new TextEncoder().encode(svg).length, n = totalStrokes();
   $('stat').textContent = `${n} stroke${n === 1 ? '' : 's'} · ${S.layers.length} layer${S.layers.length === 1 ? '' : 's'}${S.anim ? ' · ' + S.frames + ' frames' : ''} · SVG ${bytes >= 1024 ? (bytes / 1024).toFixed(1) + ' KB' : bytes + ' bytes'}`;
   if (S.anim) renderFrames();
-  syncHistoryButtons();
   if ($('code').classList.contains('open')) $('code').value = svg;
   updateBudget(svg);
   changeHooks.forEach(fn => { try { fn(); } catch {} });
@@ -1443,33 +2042,16 @@ function updateBudget(svg){
     if (entered) toast('Over 48 KB: minting this takes ' + plan.tx + ' transactions, ' + priceText(plan.gas, q) + (q ? '' : '. Connect a wallet to see the price') + '. Fit to 48 KB brings it back to two.');
   });
 }
-function renderFitBtn(){ $('fit').textContent = fitBackup ? 'Undo fit' : 'Fit to 48 KB'; $('fit').style.display = fitBackup ? 'inline-block' : ''; }
-function snapshot(){ return JSON.stringify({ frames: S.frames, layers: S.layers.map(L => L.strokes) }); }
-function restoreSnapshot(json){
-  const o = JSON.parse(json); S.frames = o.frames; S.layers.forEach((L, i) => { L.strokes = o.layers[i] || L.strokes; });
-  $('frames').value = S.frames; $('framesOut').value = S.frames;
-}
-// Re-simplify freehand strokes with a growing tolerance, then drop to 2 frames, until the token URI fits.
+// Size of a candidate document that is not the live one (so nothing is cached for it).
+const sizeOfDoc = d => utf8(buildSVG(d, (st, L) => framePaths(st, st.j, layerAmp(L, d), d.seed, d.frames))).length;
+// Simplify freehand strokes with a growing tolerance (and drop wobble frames) until the SVG fits. One undo step.
 async function fitToBudget(){
-  if (fitBackup){ fitting = true; restoreSnapshot(fitBackup); fitBackup = null; fitting = false; invalidate(); draw(); toast('Fit undone'); return; }
   const before = budgetBytes();
   if (before <= BUDGET){ toast('Already under 48 KB'); return; }
-  if (!(await ask('Simplify strokes until the SVG is under 48 KB? You can undo this until you draw again.'))) return;
-  const backup = snapshot();
-  const strokes = S.layers.flatMap(L => L.strokes.filter(st => !st.closed || st.fill));
-  // Gentle simplification first, then one frame at a time, then heavier simplification as a last resort.
-  const steps = [2, 3, 4, 6, 'frame', 'frame', 'frame', 8, 12];
-  let n = before;
-  for (const step of steps){
-    if (step === 'frame'){ if (S.frames <= 2) continue; S.frames--; $('frames').value = S.frames; $('framesOut').value = S.frames; }
-    else strokes.forEach(st => {
-      if (st.fill){ st.pts = simplifyClosed(st.pts, step); if (st.holes) st.holes = st.holes.map(h => simplifyClosed(h, step)).filter(h => h.length >= 3); }
-      else st.pts = simplify(st.pts, step);
-    });
-    n = budgetBytes(); if (n <= BUDGET) break;
-  }
-  fitting = true; fitBackup = backup; invalidate(); fitting = false; renderFitBtn(); draw();
-  toast(n <= BUDGET ? 'Fits: ' + fmtKB(before) + ' → ' + fmtKB(n) : 'Still ' + fmtKB(n) + ' after simplifying — remove some strokes or layers');
+  if (!(await ask('Simplify strokes until the SVG is under 48 KB? Undo brings the original back.'))) return;
+  const best = optimizeDoc(S, BUDGET, sizeOfDoc);
+  if (best.doc !== S){ S.layers = best.doc.layers; S.frames = best.doc.frames; S.cur = Math.min(S.cur, S.frames - 1); syncControls(false); invalidate(); draw(); }
+  toast(best.bytes <= BUDGET ? 'Fits: ' + fmtKB(before) + ' → ' + fmtKB(best.bytes) + '. Undo to revert' : 'Still ' + fmtKB(best.bytes) + ' after simplifying. Remove some strokes or layers');
 }
 $('fit').addEventListener('click', fitToBudget);
 const abxDesc = () => $('tokDesc').value.trim() || 'Drawn with ChainPainter';
@@ -1493,7 +2075,6 @@ $('dlGif').addEventListener('click', downloadGIF);
 // Renders every wiggle frame at 2× (longest side capped at 1024 px), quantises to a 256-colour palette
 // with median cut, LZW-encodes each frame and loops forever at the piece's speed. No dependencies.
 function renderFrameTo(f, k){
-  if (!cache) buildCache();
   const W = Math.round(S.w * k), H = Math.round(S.h * k);
   const out = document.createElement('canvas'); out.width = W; out.height = H; const oc = out.getContext('2d');
   oc.fillStyle = S.bg; oc.fillRect(0, 0, W, H);
@@ -1501,74 +2082,22 @@ function renderFrameTo(f, k){
   S.layers.forEach((L, li) => {
     if (!L.visible || !L.strokes.length) return;
     lc.setTransform(1, 0, 0, 1, 0, 0); lc.globalCompositeOperation = 'source-over'; lc.clearRect(0, 0, W, H); lc.scale(k, k);
-    for (const e of cache[li]) if (inFrame(e.st, f)) paintStroke(lc, e.st, e.paths[f % e.paths.length]);
+    paintList(lc, L.strokes, f, st => cachedPath(st, L, f));
     if (L.glitch) drawGlitch(oc, lay, li, f, k, layerAlpha(L)); else { oc.globalAlpha = layerAlpha(L); oc.drawImage(lay, 0, 0); oc.globalAlpha = 1; }
   });
   return oc.getImageData(0, 0, W, H);
-}
-function medianCut(samples, maxColors){
-  // samples: flat [r,g,b,...]; returns array of [r,g,b]
-  let boxes = [Array.from({ length: samples.length / 3 }, (_, i) => i)];
-  const range = box => { let lo = [255, 255, 255], hi = [0, 0, 0]; for (const i of box) for (let c = 0; c < 3; c++){ const v = samples[i * 3 + c]; if (v < lo[c]) lo[c] = v; if (v > hi[c]) hi[c] = v; } return [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]]; };
-  while (boxes.length < maxColors){
-    let bi = -1, best = 0, bc = 0;
-    boxes.forEach((box, i) => { if (box.length < 2) return; const r = range(box); const m = Math.max(...r); if (m > best){ best = m; bi = i; bc = r.indexOf(m); } });
-    if (bi < 0 || best === 0) break;
-    const box = boxes[bi]; box.sort((a, b) => samples[a * 3 + bc] - samples[b * 3 + bc]);
-    const mid = box.length >> 1; boxes.splice(bi, 1, box.slice(0, mid), box.slice(mid));
-  }
-  return boxes.map(box => { let r = 0, g = 0, b = 0; for (const i of box){ r += samples[i * 3]; g += samples[i * 3 + 1]; b += samples[i * 3 + 2]; } const n = box.length || 1; return [Math.round(r / n), Math.round(g / n), Math.round(b / n)]; });
-}
-function lzwEncode(indices, minCodeSize, push){
-  const clear = 1 << minCodeSize, eoi = clear + 1;
-  let codeSize = minCodeSize + 1, next = eoi + 1, dict = new Map();
-  let acc = 0, nbits = 0, chunk = [], flushed = 0;
-  const emit = code => { acc |= code << nbits; nbits += codeSize; while (nbits >= 8){ chunk.push(acc & 255); acc >>>= 8; nbits -= 8; if (chunk.length === 255){ push(255); for (const b of chunk) push(b); chunk = []; } } };
-  emit(clear);
-  let prev = indices[0];
-  for (let i = 1; i < indices.length; i++){
-    const px = indices[i], key = (prev << 8) | px, hit = dict.get(key);
-    if (hit !== undefined){ prev = hit; continue; }
-    emit(prev);
-    if (next < 4096){ dict.set(key, next++); if (next - 1 === (1 << codeSize) && codeSize < 12) codeSize++; }
-    else { emit(clear); dict = new Map(); next = eoi + 1; codeSize = minCodeSize + 1; }
-    prev = px;
-  }
-  emit(prev); emit(eoi);
-  if (nbits > 0) chunk.push(acc & 255);
-  if (chunk.length){ push(chunk.length); for (const b of chunk) push(b); }
-  push(0);
 }
 async function downloadGIF(){
   if (!totalStrokes()){ toast('Draw something first'); return; }
   toast('Rendering GIF…'); await new Promise(r => setTimeout(r, 30));
   try {
-    const F = (S.layers.some(L => L.visible && layerAmp(L) > 0) || S.layers.some(L => L.visible && L.strokes.some(st => st.f !== undefined))) ? S.frames : 1;
+    // The GIF moves exactly when the SVG does (wobble, glitch or drawn frames).
+    const F = isAnimated(S) ? S.frames : 1;
     const k = Math.min(2, 1024 / Math.max(S.w, S.h));
-    const frames = []; for (let f = 0; f < F; f++) frames.push(renderFrameTo(f, k));
+    const frames = []; for (let f = 0; f < F; f++){ frames.push(renderFrameTo(f, k)); await new Promise(r => setTimeout(r, 0)); }
     const W = frames[0].width, H = frames[0].height;
-    // palette from a sample of every frame
-    const samples = []; const step = Math.max(1, Math.floor((W * H * F) / 40000));
-    for (const fr of frames) for (let i = 0; i < fr.data.length; i += 4 * step){ samples.push(fr.data[i], fr.data[i + 1], fr.data[i + 2]); }
-    const pal = medianCut(samples, 256); while (pal.length < 256) pal.push([0, 0, 0]);
-    const nearest = new Map();
-    const idx = (r, g, b) => { const key = ((r >> 2) << 12) | ((g >> 2) << 6) | (b >> 2); let v = nearest.get(key); if (v !== undefined) return v; let best = 0, bd = Infinity; for (let i = 0; i < pal.length; i++){ const d = (pal[i][0] - r) ** 2 + (pal[i][1] - g) ** 2 + (pal[i][2] - b) ** 2; if (d < bd){ bd = d; best = i; } } nearest.set(key, best); return best; };
-    const out = []; const push = b => out.push(b); const u16 = v => { push(v & 255); push((v >> 8) & 255); };
-    for (const c of 'GIF89a') push(c.charCodeAt(0));
-    u16(W); u16(H); push(0xF7); push(0); push(0);
-    for (const c of pal){ push(c[0]); push(c[1]); push(c[2]); }
-    if (F > 1){ push(0x21); push(0xFF); push(11); for (const c of 'NETSCAPE2.0') push(c.charCodeAt(0)); push(3); push(1); u16(0); push(0); }
-    const delay = Math.max(2, Math.round(100 / S.fps));
-    for (const fr of frames){
-      const n = W * H, ind = new Uint8Array(n), d = fr.data;
-      for (let i = 0; i < n; i++) ind[i] = idx(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]);
-      push(0x21); push(0xF9); push(4); push(0x04); u16(F > 1 ? delay : 0); push(0); push(0);
-      push(0x2C); u16(0); u16(0); u16(W); u16(H); push(0);
-      push(8); lzwEncode(ind, 8, push);
-      await new Promise(r => setTimeout(r, 0));
-    }
-    push(0x3B);
-    const blob = new Blob([Uint8Array.from(out)], { type: 'image/gif' });
+    const bytes = encodeGIF(frames, S.fps);
+    const blob = new Blob([bytes], { type: 'image/gif' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (S.name || 'chainpainter') + '.gif'; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     toast('GIF saved (' + fmtKB(blob.size) + ', ' + W + '×' + H + ', ' + F + ' frame' + (F === 1 ? '' : 's') + ')');
@@ -1678,10 +2207,13 @@ const changeHooks = [];
 window.ChainPainter = {
   svg: () => toSVG(), name: () => tokenName(), desc: () => abxDesc(), chain: () => S.abxChain,
   strokes: () => totalStrokes(), bytes: () => budgetBytes(), onChange: fn => { changeHooks.push(fn); },
+  size: () => ({ w: S.w, h: S.h }), project: () => projectJSON(),
   limits: { inline: TIER_SINGLE, single: BUDGET, hard: HARD_LIMIT, chunk: CHUNK_BYTES },
   gasPrice: null,   // set by the mint module: async () => ({ wei, sym, testnet }) or null
   refreshBudget: () => updateBudget(),
 };
+// Internals for the automated tests and for debugging in the console. Nothing in the app reads this.
+window.__cp = { S, hist, get frame(){ return dispFrame(); }, draw, toSVG, undo: () => undoDoc(), redo: () => redoDoc(), bitmaps, shareURL: () => shareURL() };
 // ---------- boot ----------
 (async () => {
   let shared = null;

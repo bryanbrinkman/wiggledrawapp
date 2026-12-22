@@ -19,14 +19,13 @@ function selectFrame(f){
   frame = S.cur; renderFrames(); draw(); autosave();
 }
 function setFrameCount(n){ S.frames = n; $('frames').value = n; $('framesOut').value = n; S.cur = Math.min(S.cur, n - 1); }
-function resetHistory(){ S.layers.forEach(L => { L.ops = L.strokes.map(() => ({ t: 'stroke' })); L.redo = []; }); }
-function shiftFrames(from, by){ S.layers.forEach(L => L.strokes.forEach(st => { if (st.f !== undefined && st.f >= from) st.f += by; })); }
+function shiftFrames(from, by){ S.layers.forEach(L => { L.strokes = L.strokes.map(st => (st.f !== undefined && st.f >= from) ? { ...st, f: st.f + by } : st); }); }
 function addFrame(dup){
   if (S.frames >= 12){ toast('12 frames is the most this export format handles well'); return; }
   const src = S.cur, dst = S.cur + 1;
   shiftFrames(dst, 1);
-  if (dup) S.layers.forEach(L => { const out = []; for (const st of L.strokes){ out.push(st); if (st.f === src) out.push({ ...JSON.parse(JSON.stringify(st)), f: dst }); } L.strokes = out; });
-  setFrameCount(S.frames + 1); S.cur = dst; resetHistory(); frame = S.cur; renderFrames(); invalidate(); draw();
+  if (dup) S.layers.forEach(L => { const out = []; for (const st of L.strokes){ out.push(st); if (st.f === src) out.push({ ...st, f: dst }); } L.strokes = out; });
+  setFrameCount(S.frames + 1); S.cur = dst; frame = S.cur; renderFrames(); invalidate(); draw();
   toast(dup ? 'Frame duplicated' : 'Frame added');
 }
 async function deleteFrame(){
@@ -34,12 +33,12 @@ async function deleteFrame(){
   const f = S.cur, n = S.layers.reduce((k, L) => k + L.strokes.filter(st => st.f === f).length, 0);
   if (n && !(await ask('Delete frame ' + (f + 1) + ' and its ' + n + ' stroke' + (n === 1 ? '' : 's') + '?'))) return;
   S.layers.forEach(L => { L.strokes = L.strokes.filter(st => st.f !== f); });
-  shiftFrames(f + 1, -1); setFrameCount(S.frames - 1); S.cur = Math.min(f, S.frames - 1); resetHistory(); frame = S.cur; renderFrames(); invalidate(); draw();
+  shiftFrames(f + 1, -1); setFrameCount(S.frames - 1); S.cur = Math.min(f, S.frames - 1); frame = S.cur; renderFrames(); invalidate(); draw();
 }
 $('animMode').addEventListener('click', () => {
   S.anim = !S.anim; document.body.classList.toggle('anim', S.anim); $('animMode').setAttribute('aria-pressed', String(S.anim));
   if (S.anim){ S.cur = Math.min(frame % S.frames, S.frames - 1); if (S.playing) $('play').click(); frame = S.cur; toast('Frame-by-frame: draw on frame ' + (S.cur + 1) + '. Use All frames for backgrounds.'); }
-  renderFrames(); fitCanvas(); autosave();
+  renderFrames(); fitCanvas(); invalidate();
 });
 $('frPrev').addEventListener('click', () => selectFrame(S.cur - 1));
 $('frNext').addEventListener('click', () => selectFrame(S.cur + 1));
@@ -51,11 +50,11 @@ $('onion').addEventListener('click', () => { onionOn = !onionOn; renderFrames();
 $('dims').addEventListener('change', async e => {
   const [w, h] = e.target.value.split(',').map(Number);
   if (totalStrokes() && !(await ask('Changing size clears all layers. Continue?'))) { e.target.value = S.w + ',' + S.h; return; }
-  S.w = w; S.h = h; S.layers.forEach(L => { L.strokes = []; L.ops = []; L.redo = []; }); invalidate(); fitCanvas();
+  S.w = w; S.h = h; S.layers.forEach(L => { L.strokes = []; }); invalidate(); fitCanvas();
 });
-$('undo').addEventListener('click', () => { undo(layer()); invalidate(); draw(); });
-$('redo').addEventListener('click', () => { redo(layer()); invalidate(); draw(); });
-$('clear').addEventListener('click', async () => { const L = layer(); if (!L.strokes.length || await ask('Clear layer "' + L.name + '"?')) { L.strokes = []; L.ops = []; L.redo = []; invalidate(); draw(); } });
+$('undo').addEventListener('click', undoDoc);
+$('redo').addEventListener('click', redoDoc);
+$('clear').addEventListener('click', async () => { const L = layer(); if (!L.strokes.length || await ask('Clear layer "' + L.name + '"?')) { L.strokes = []; invalidate(); draw(); } });
 window.addEventListener('keydown', e => {
   if (e.key.toLowerCase() === 'f' && !e.metaKey && !e.ctrlKey && !e.altKey && !(e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range')){ e.preventDefault(); toggleFullscreen(); return; }
   if (viewing) return;
@@ -78,4 +77,3 @@ window.addEventListener('keydown', e => {
 });
 if (matchMedia('(prefers-reduced-motion: reduce)').matches){ S.playing = false; $('play').textContent = 'Play'; $('play').setAttribute('aria-pressed', 'false'); }
 
-function syncHistoryButtons(){ const L = layer(); if (!L) return; $('undo').disabled = !L.ops.length; $('redo').disabled = !L.redo.length; }

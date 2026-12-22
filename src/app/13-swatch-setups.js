@@ -67,21 +67,27 @@ function bindRange(id, key, out, after){
 bindRange('size', 'size', 'sizeOut');
 let wigScope = 'all'; // 'all' edits the global Amount (and clears per-layer overrides); 'layer' edits only the selected layer
 function syncAmpSlider(){
-  const v = wigScope === 'layer' ? layerAmp(layer()) : S.amp;
+  const v = wigScope === 'layer' ? layerAmp(layer(), S) : S.amp;
   $('amp').value = v; $('ampOut').value = v;
   $('wigScope').textContent = wigScope === 'layer' ? 'This layer' : 'All layers';
   $('wigScope').setAttribute('aria-pressed', String(wigScope === 'layer'));
 }
+// Sliders that change the document update the picture while they move and count as one undo step when released.
 $('amp').addEventListener('input', e => {
   const v = +e.target.value; $('ampOut').value = v;
   if (wigScope === 'layer') layer().amp = v;
   else { S.amp = v; S.layers.forEach(L => { delete L.amp; }); }
-  renderLayers(); invalidate(); draw();
+  touch(); draw();
 });
+$('amp').addEventListener('change', () => { renderLayers(); invalidate(); draw(); });
 $('wigScope').addEventListener('click', () => { wigScope = wigScope === 'all' ? 'layer' : 'all'; syncAmpSlider(); });
-bindRange('fps', 'fps', 'fpsOut', autosave);
-bindRange('frames', 'frames', 'framesOut', () => { S.cur = Math.min(S.cur, S.frames - 1); renderFrames(); invalidate(); draw(); });
-['input', 'change'].forEach(ev => $('bg').addEventListener(ev, e => { if (S.bg === e.target.value) return; S.bg = e.target.value; invalidate(); draw(); }));
+bindRange('fps', 'fps', 'fpsOut');
+$('fps').addEventListener('change', () => invalidate());
+bindRange('frames', 'frames', 'framesOut', () => { S.cur = Math.min(S.cur, S.frames - 1); renderFrames(); touch(); draw(); });
+$('frames').addEventListener('change', () => { invalidate(); draw(); });
+// Safari's colour picker fires only "change"; Chrome fires "input" while the picker is open and "change" when it closes.
+$('bg').addEventListener('input', e => { S.bg = e.target.value; touch(); draw(); });
+$('bg').addEventListener('change', e => { S.bg = e.target.value; invalidate(); draw(); });
 $('play').addEventListener('click', e => {
   S.playing = !S.playing; e.target.textContent = S.playing ? 'Pause' : 'Play';
   e.target.setAttribute('aria-pressed', String(S.playing));
@@ -90,4 +96,3 @@ $('play').addEventListener('click', e => {
   renderFrames(); draw();
 });
 $('fplay').addEventListener('click', () => $('play').click());
-function totalStrokes(){ return S.layers.reduce((n, L) => n + L.strokes.length, 0); }

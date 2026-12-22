@@ -1,20 +1,13 @@
 // ---------- project save / open ----------
-function projectJSON(){
-  return JSON.stringify({ app: 'chainpainter', v: 2, name: S.name, desc: S.desc, abxChain: S.abxChain, anim: S.anim, cur: S.cur, w: S.w, h: S.h, bg: S.bg, amp: S.amp, fps: S.fps, frames: S.frames, seed: S.seed,
-    layers: S.layers.map(L => ({ name: L.name, visible: L.visible, strokes: L.strokes, ...(typeof L.amp === 'number' ? { amp: L.amp } : {}), ...(L.glitch ? { glitch: true } : {}), ...(layerAlpha(L) < 1 ? { opacity: layerAlpha(L) } : {}) })) });
-}
+function projectJSON(){ return JSON.stringify(serializeDoc(S)); }
+// Everything that comes from outside (a file, a share link, browser storage) is validated and brought up to the
+// current format by cleanProject() before it touches the editor.
 function loadProject(obj){
-  if (!obj || !['chainpainter', 'wiggle-paint'].includes(obj.app) || !Array.isArray(obj.layers)) throw new Error('Not a ChainPainter project');
-  S.w = +obj.w || 512; S.h = +obj.h || 512; S.bg = obj.bg || '#fbfaf3'; S.name = obj.name || 'untitled'; S.desc = typeof obj.desc === 'string' ? obj.desc : '';
-  S.abxChain = ['ethereum', 'base', 'arbitrum', 'base-sepolia', 'sepolia'].includes(obj.abxChain) ? obj.abxChain : 'ethereum';
-  S.amp = obj.amp ?? 2; S.fps = obj.fps ?? 8; S.frames = Math.max(2, Math.min(12, obj.frames ?? 3)); S.seed = obj.seed ?? ((Math.random() * 1e9) | 0);
-  S.anim = !!obj.anim; S.cur = Math.max(0, Math.min(S.frames - 1, obj.cur | 0));
-  S.layers = obj.layers.map((L, i) => ({ name: L.name || 'Layer ' + (i + 1), visible: L.visible !== false, strokes: Array.isArray(L.strokes) ? L.strokes : [], redo: [], ops: (Array.isArray(L.strokes) ? L.strokes : []).map(() => ({ t: 'stroke' })), ...(typeof L.amp === 'number' ? { amp: L.amp } : {}), ...(L.glitch ? { glitch: true } : {}), ...(typeof L.opacity === 'number' && L.opacity > 0 && L.opacity < 1 ? { opacity: L.opacity } : {}) }));
-  if (!S.layers.length) S.layers = [newLayer('Layer 1')];
-  S.active = Math.min(S.layers.length - 1, obj.active ?? S.layers.length - 1);
-  syncControls();
+  const doc = cleanProject(obj);
+  for (const k of ['w', 'h', 'bg', 'name', 'desc', 'abxChain', 'amp', 'fps', 'frames', 'seed', 'anim', 'cur', 'layers', 'active']) S[k] = doc[k];
+  syncControls(true); resetHistory();
 }
-function syncControls(){
+function syncControls(resized = true){
   syncAmpSlider(); $('fps').value = S.fps; $('fpsOut').value = S.fps;
   $('frames').value = S.frames; $('framesOut').value = S.frames; $('bg').value = S.bg;
   document.body.classList.toggle('anim', S.anim); $('animMode').setAttribute('aria-pressed', String(S.anim)); frame = S.cur; renderFrames();
@@ -22,11 +15,11 @@ function syncControls(){
   $('tokName').value = S.name === 'untitled' ? '' : S.name; $('tokDesc').value = S.desc;
   $('abxChain').value = S.abxChain;
   const d = S.w + ',' + S.h; if ([...$('dims').options].some(o => o.value === d)) $('dims').value = d;
-  renderLayers(); cache = null; fitCanvas(); updateStat();
+  renderLayers(); touch(); if (resized) fitCanvas(); updateStat();
 }
 function freshProject(){
-  S.layers = [newLayer('Layer 1')]; S.active = 0; S.name = 'untitled'; S.desc = ''; S.anim = false; S.cur = 0; S.seed = (Math.random() * 1e9) | 0;
-  syncControls(); autosave();
+  S.layers = [newLayer('Layer 1')]; S.active = 0; S.name = 'untitled'; S.desc = ''; S.anim = false; S.cur = 0; S.seed = newSeed();
+  syncControls(); resetHistory(); autosave();
 }
 // Autosave to this browser so a refresh doesn't lose work (per-viewer convenience only).
 let autoT = null;

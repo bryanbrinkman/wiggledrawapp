@@ -12,7 +12,7 @@ function renderLayers(){
     if (layerAlpha(L) < 1){ const w = document.createElement('span'); w.className = 'wig'; w.textContent = Math.round(layerAlpha(L) * 100) + '%'; w.title = 'This layer is ' + w.textContent + ' opaque'; b.appendChild(w); }
     if (L.glitch){ const w = document.createElement('span'); w.className = 'wig'; w.textContent = 'glitch'; w.title = 'This layer is glitched'; b.appendChild(w); }
     if (typeof L.amp === 'number'){ const w = document.createElement('span'); w.className = 'wig'; w.textContent = '~' + L.amp; w.title = 'This layer wiggles ' + L.amp + ' (others ' + S.amp + ')'; b.appendChild(w); }
-    b.addEventListener('click', () => { S.active = i; renderLayers(); syncHistoryButtons(); syncAmpSlider(); });
+    b.addEventListener('click', () => { S.active = i; renderLayers(); syncAmpSlider(); });
     b.firstChild.title = L.visible ? 'Hide layer' : 'Show layer';
     b.firstChild.addEventListener('click', e => { e.stopPropagation(); L.visible = !L.visible; if (i === S.active) $('toggleLayer').textContent = L.visible ? 'Hide' : 'Show'; renderLayers(); invalidate(); draw(); });
     box.appendChild(b);
@@ -28,7 +28,7 @@ $('addLayer').addEventListener('click', () => {
 });
 $('toggleLayer').addEventListener('click', () => { layer().visible = !layer().visible; renderLayers(); invalidate(); draw(); });
 // Opacity: live while dragging, committed (saved, size re-checked) on release.
-$('layerOpacity').addEventListener('input', e => { const v = +e.target.value, L = layer(); if (v >= 100) delete L.opacity; else L.opacity = v / 100; $('layerOpacityOut').value = v + '%'; draw(); });
+$('layerOpacity').addEventListener('input', e => { const v = +e.target.value, L = layer(); if (v >= 100) delete L.opacity; else L.opacity = v / 100; $('layerOpacityOut').value = v + '%'; touch(); draw(); });
 $('layerOpacity').addEventListener('change', () => {
   const L = layer();
   if (L.opacity != null && budgetBytes() > LIMIT()){ delete L.opacity; flashCanvas(); toast('That would go over 96 KB. ' + FULL_HINT); }
@@ -41,7 +41,7 @@ $('glitchLayer').addEventListener('click', () => {
 });
 $('layerUp').addEventListener('click', () => { const i = S.active; if (i < S.layers.length - 1){ [S.layers[i], S.layers[i + 1]] = [S.layers[i + 1], S.layers[i]]; S.active++; renderLayers(); invalidate(); draw(); } });
 $('layerDown').addEventListener('click', () => { const i = S.active; if (i > 0){ [S.layers[i], S.layers[i - 1]] = [S.layers[i - 1], S.layers[i]]; S.active--; renderLayers(); invalidate(); draw(); } });
-$('renameLayer').addEventListener('click', async () => { const n = await askText('Layer name', layer().name); if (n && n.trim()){ layer().name = n.trim().slice(0, 24); renderLayers(); autosave(); } });
+$('renameLayer').addEventListener('click', async () => { const n = await askText('Layer name', layer().name); if (n && n.trim()){ layer().name = n.trim().slice(0, 24); renderLayers(); invalidate(); } });
 $('delLayer').addEventListener('click', async () => {
   if (S.layers.length < 2) return;
   const L = layer();
