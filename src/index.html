@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>ChainPainter</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&display=swap" rel="stylesheet">
+<script>
+// Vercel Web Analytics (privacy-friendly, no cookies). Loads only on the deployed site; the script is served
+// by Vercel at /_vercel/insights/script.js once Analytics is enabled in the project dashboard.
+if (location.protocol === 'https:' && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
+  window.va = window.va || function(){ (window.vaq = window.vaq || []).push(arguments); };
+  const s = document.createElement('script'); s.defer = true; s.src = '/_vercel/insights/script.js'; document.head.appendChild(s);
+}
+</script>
+<style>
+/*@css*/
+</style>
+</head>
+<body>
+<header><h1>ChainPainter</h1><span id="tagline">Draw Animated SVGs - Mint On-Chain</span><button class="tipbtn" id="tipBtn"><span class="long">enjoy this app? </span>tip <span class="mid">the artist </span>♥</button><a class="by" href="https://bryanbrinkman.com" target="_blank" rel="noopener"><span class="long">made </span>by Brinkman ↗</a><button class="secret" id="secret" aria-label="Toggle Brinkman pastels" tabindex="-1"></button></header>
+
+<main>
+<section class="work">
+<div class="bar intro" id="intro" hidden>
+  <b>New here?</b>
+  <span class="step"><i>1</i> Draw<span class="long"> on the canvas</span></span>
+  <button class="small step" data-go="export" title="Open Export &amp; share"><i>2</i> Export<span class="long"> or share it</span></button>
+  <button class="small step" data-go="mint" title="Open Mint onchain"><i>3</i> Mint<span class="long"> it onchain</span></button>
+  <button class="small" id="introX" title="Hide this tip" aria-label="Hide this tip">×</button>
+</div>
+<div class="stage"><canvas id="c" aria-label="Drawing canvas"></canvas><button class="small zoomchip" id="zoomReset" hidden title="Reset zoom (pinch, or Ctrl/⌘ + scroll, to zoom)">100% ×</button></div>
+<div class="bar frames" id="framesBar" aria-label="Frames">
+  <button class="small" id="frPrev" title="Previous frame ( , )">◀</button>
+  <div class="frlist" id="frlist"></div>
+  <button class="small" id="frNext" title="Next frame ( . )">▶</button>
+  <button class="small" id="fplay" title="Play / pause (Space)">Play</button>
+  <span class="spacer"></span>
+  <button class="small" id="frAdd" title="Add an empty frame after this one">+ Frame</button>
+  <button class="small" id="frDup" title="Duplicate this frame">Duplicate</button>
+  <button class="small" id="frDel" title="Delete this frame">Delete</button>
+  <button class="small" id="allFrames" aria-pressed="false" title="New strokes appear on every frame (backgrounds, holds)">All frames</button>
+  <button class="small" id="onion" aria-pressed="true" title="Show the previous and next frames faintly">Onion</button>
+</div>
+<div class="status" id="status" aria-live="polite">
+  <span class="budget" id="budget" data-tier="0"><i><b></b></i><span id="budgetOut">0 KB</span></span>
+  <span class="stat" id="stat">0 strokes</span>
+  <span class="spacer"></span>
+  <button class="small" id="fit" title="Simplify strokes (then reduce frames) until the SVG is back under 48 KB">Fit to 48 KB</button>
+</div>
+
+<div class="bar viewbar" aria-label="Shared drawing">
+  <span class="title" id="vtitle"></span>
+  <span class="spacer"></span>
+  <button id="vplay">Pause</button>
+  <button id="vfs" class="fs" title="Full screen">⛶</button>
+  <button id="vdownload">Download SVG</button>
+  <button id="vshare">Copy link</button>
+  <button id="vshareNative" class="native" hidden>Share…</button>
+  <button class="primary" id="remix">Remix in ChainPainter</button>
+</div>
+</section>
+
+<aside class="side">
+<h2 class="sec sec-tools">Tools</h2>
+<div class="bar tools" role="toolbar" aria-label="Tools">
+  <button class="tool" data-tool="pen" aria-pressed="true" title="Pencil (P)"><svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/></svg></button>
+  <button class="tool" data-tool="line" aria-pressed="false" title="Line (L)"><svg viewBox="0 0 24 24"><path d="M4 20L20 4"/></svg></button>
+  <button class="tool" data-tool="rect" aria-pressed="false" title="Rectangle (R)"><svg viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12"/></svg></button>
+  <button class="tool" data-tool="ellipse" aria-pressed="false" title="Ellipse (O)"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="8" ry="6"/></svg></button>
+  <button class="tool" data-tool="eraser" aria-pressed="false" title="Eraser (E)"><svg viewBox="0 0 24 24"><path d="M3 15l9-9 7 7-6 6H8z M8 19h12"/></svg></button>
+  <button class="tool" data-tool="fill" aria-pressed="false" title="Fill (G): tap an enclosed area to fill it; tap a fill to recolour it"><svg viewBox="0 0 24 24"><path d="M5 12l7-7 7 7-7 7z M12 5V3 M19 12c0 0 2 2.5 2 4a2 2 0 0 1-4 0c0-1.5 2-4 2-4z M5 12h14"/></svg></button>
+  <button class="tool" data-tool="move" aria-pressed="false" title="Move layer (V): drag, or arrow keys (Shift = 10 px)"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3m3-3l3 3M12 21l-3-3m3 3l3-3M3 12l3-3m-3 3l3 3M21 12l-3-3m3 3l-3 3"/></svg></button>
+  <span class="brk"></span>
+  <button id="undo" title="Undo (Ctrl/⌘ Z)">Undo</button>
+  <button id="redo" title="Redo (Shift Ctrl/⌘ Z)">Redo</button>
+  <button id="help" class="fs" title="Keyboard shortcuts (?)">?</button>
+  <button id="fs" class="fs" title="Full screen (F)">⛶</button>
+</div>
+
+<h2 class="sec sec-color" data-sec="color"><button class="sec-t" aria-expanded="true">Color &amp; brush <span class="dim">palette · brush size</span></button></h2>
+<div class="bar sec-color">
+  <div class="palette" id="palette"></div>
+  <button class="icon" id="palSave" title="Save this swatch setup (the colours you added with +)" aria-label="Save swatch setup"><svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z M8 4v5h7V4 M8 20v-6h8v6"/></svg></button>
+  <button class="icon" id="palLoad" title="Load a saved swatch setup" aria-label="Load swatch setup"><svg viewBox="0 0 24 24"><path d="M3 6h6l2 3h10v10H3z"/></svg></button>
+  <input type="color" id="custom" value="#161616" title="Custom color">
+  <span class="spacer"></span>
+  <label class="sl" title="Brush size ( [ and ] )">Size <input type="range" id="size" min="1" max="40" value="6"><output id="sizeOut">6</output></label>
+</div>
+
+<h2 class="sec" data-sec="layers"><button class="sec-t" aria-expanded="true">Layers <span class="dim">add · hide · opacity · glitch · frames</span></button></h2>
+<div class="bar" aria-label="Layers">
+  <div class="layers" id="layers"></div>
+  <button class="small" id="addLayer" title="Add a layer above the selected one">+ Layer</button>
+  <button class="small" id="toggleLayer" title="Show or hide the selected layer">Hide</button>
+  <button class="small" id="layerUp" title="Move layer up">▲</button>
+  <button class="small" id="layerDown" title="Move layer down">▼</button>
+  <button class="small" id="renameLayer" title="Rename layer">Rename</button>
+  <button class="small" id="clear" title="Remove every stroke on the selected layer">Clear</button>
+  <button class="small" id="delLayer" title="Delete the selected layer">Delete</button>
+  <button class="small" id="glitchLayer" aria-pressed="false" title="Glitch the selected layer: colour-split ghosts and displaced slices that change every frame. Shows in the preview and in every export, including the mint">Glitch</button>
+  <label class="sl" title="Opacity of the selected layer. Shows in the preview and in every export, including the mint">Opacity <input type="range" id="layerOpacity" min="5" max="100" step="5" value="100"><output id="layerOpacityOut">100%</output></label>
+  <button class="small" id="animMode" aria-pressed="false" title="Frame-by-frame: draw each frame separately, like Procreate's animation assist">Frame-by-frame</button>
+</div>
+
+<h2 class="sec" data-sec="wiggle"><button class="sec-t" aria-expanded="true">Wiggle <span class="dim">amount · speed · frames</span></button></h2>
+<div class="bar">
+  <label class="sl" title="How far each point jitters between frames">Amount <input type="range" id="amp" min="0" max="8" step="0.5" value="2"><output id="ampOut">2</output></label>
+  <button class="small" id="wigScope" aria-pressed="false" title="Amount applies to every layer, or only the selected layer">All layers</button>
+  <label class="sl" title="Frames per second">Speed <input type="range" id="fps" min="2" max="16" value="8"><output id="fpsOut">8</output></label>
+  <label class="sl" id="framesRow" title="How many jittered copies cycle. Fewer frames = smaller file">Frames <input type="range" id="frames" min="2" max="12" value="3"><output id="framesOut">3</output></label>
+  <span class="spacer"></span>
+  <button id="play" aria-pressed="true" title="Play / pause the preview (Space)">Pause</button>
+</div>
+
+<h2 class="sec" data-sec="canvas"><button class="sec-t" aria-expanded="true">Canvas <span class="dim">paper · size</span></button></h2>
+<div class="bar">
+  <label class="sl">Paper <input type="color" id="bg" value="#fbfaf3" title="Background colour"></label>
+  <label class="sl">Size <select id="dims" title="Canvas size (changing it clears the drawing)">
+    <option value="512,512">512 × 512</option>
+    <option value="640,480">640 × 480</option>
+    <option value="480,640">480 × 640</option>
+    <option value="1000,1000">1000 × 1000</option>
+  </select></label>
+</div>
+
+<h2 class="sec collapsed" data-sec="project"><button class="sec-t" aria-expanded="false">Project <span class="dim">title · new · open · save</span></button></h2>
+<div class="export">
+  <div class="row">
+    <label class="field" title="Name of this drawing: used for downloads, the share link and the minted artwork">Title <input type="text" id="tokName" maxlength="80" placeholder="untitled"></label>
+  </div>
+  <div class="row">
+    <button id="newProj" title="Start a blank drawing">New</button>
+    <button id="openProj" title="Open a saved .chainpainter.json file">Open…</button>
+    <button id="saveProj" title="Save the project as a file (Ctrl/⌘ S)">Save…</button>
+    <input type="file" id="fileIn" accept=".json,application/json">
+  </div>
+</div>
+
+<h2 class="sec collapsed" data-sec="export"><button class="sec-t" aria-expanded="false">Export &amp; share <span class="dim">SVG · PNG · GIF · link</span></button></h2>
+<div class="export">
+  <div class="row">
+    <button class="primary" id="download" title="Download the animated SVG">Download SVG</button>
+    <button id="copy" title="Copy the SVG source">Copy SVG</button>
+    <button id="dlPng" title="Save a 2048px PNG of the first frame, for posts and previews">Download PNG</button>
+    <button id="dlGif" title="Save a looping GIF of the wiggle, for posts and previews">Download GIF</button>
+    <button id="share" title="Copy a link that plays this drawing — the whole project travels in the link, nothing is uploaded">Copy link</button>
+    <button id="shareNative" class="native" hidden title="Open the system share sheet with the link">Share…</button>
+    <button id="show">Show code</button>
+  </div>
+  <textarea id="code" readonly spellcheck="false" aria-label="SVG source"></textarea>
+</div>
+
+<h2 class="sec collapsed" data-sec="mint"><button class="sec-t" aria-expanded="false">Mint onchain <span class="dim">ABX · create contract · mint artwork</span></button></h2>
+<div class="export mint" id="mint">
+  <!-- state holders driven by the mint box below: the description (mirrored into More options) and the network (driven by the Mainnet / Sepolia tabs) -->
+  <input type="hidden" id="tokDesc">
+  <select id="abxChain" hidden aria-hidden="true" tabindex="-1">
+            <option value="ethereum">Ethereum (production beta)</option>
+            <option value="base">Base (production beta, cheaper gas)</option>
+            <option value="arbitrum">Arbitrum (production beta)</option>
+            <option value="sepolia">Sepolia (free testnet for Ethereum)</option>
+            <option value="base-sepolia">Base Sepolia (free testnet for Base)</option>
+          </select>
+</div>
+</aside>
+</main>
+<div class="toast" id="toast"></div>
+<div class="veil" id="tipVeil" role="dialog" aria-modal="true" aria-labelledby="tipTitle"><div class="dlg tip">
+  <p id="tipTitle"><strong>Tip the artist ♥</strong><br><span class="dim">Thanks for drawing with ChainPainter.</span></p>
+  <div class="row"><span class="k">Venmo</span><a class="v" href="https://venmo.com/u/brinkmanatee" target="_blank" rel="noopener">@brinkmanatee ↗</a><button class="small" data-copy="@brinkmanatee">Copy</button></div>
+  <div class="row"><span class="k">ETH</span><a class="v" href="https://app.ens.domains/brinkman.eth" target="_blank" rel="noopener">brinkman.eth ↗</a><button class="small" data-copy="brinkman.eth">Copy</button></div>
+  <div class="row qr"><span class="k">X Money</span><span class="v">scan in the X app</span></div>
+  <img src="tip-qr.png" alt="X Money QR code for Brinkman" width="180" height="180" loading="lazy">
+  <div class="btns"><button id="tipClose">Close</button></div>
+</div></div>
+<div class="veil" id="veil" role="dialog" aria-modal="true" aria-labelledby="dlgMsg"><div class="dlg">
+  <p id="dlgMsg"></p><input id="dlgIn" type="text" maxlength="40">
+  <div class="btns"><button id="dlgNo">Cancel</button><button class="ok" id="dlgOk">OK</button></div>
+</div></div>
+
+<script>
+/*@app*/
+</script>
+<script>
+/*@mint*/
+</script>
+</body>
+</html>

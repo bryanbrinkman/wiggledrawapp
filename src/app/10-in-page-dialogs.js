@@ -1,0 +1,98 @@
+// ---------- in-page dialogs (styled to match the app; also work where native confirm/prompt are blocked) ----------
+function dialog(msg, withInput, def){
+  return new Promise(res => {
+    const v = $('veil'), inp = $('dlgIn');
+    $('dlgMsg').textContent = msg; inp.style.display = withInput ? 'block' : 'none'; inp.value = def || '';
+    v.classList.add('open');
+    const done = ok => { v.classList.remove('open'); $('dlgOk').onclick = $('dlgNo').onclick = null; inp.onkeydown = null; res(ok ? (withInput ? inp.value : true) : (withInput ? null : false)); };
+    $('dlgOk').onclick = () => done(true); $('dlgNo').onclick = () => done(false);
+    v.onclick = e => { if (e.target === v) done(false); };
+    inp.onkeydown = e => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); };
+    setTimeout(() => (withInput ? inp : $('dlgOk')).focus(), 0);
+  });
+}
+const ask = msg => dialog(msg, false);
+// Clipboard writes must happen inside the user's tap on WebKit (Safari, and every browser on iPad/iPhone).
+// Order of attempts: a string is written synchronously; a pending value goes through ClipboardItem with a
+// promise, which WebKit accepts; otherwise await it and try writeText; if all fail, show a dialog whose
+// Copy button writes inside its own click.
+// Old-style copy through a selected textarea. Synchronous, and the one path that works on iOS
+// WebViews (Chrome and Safari on iPad/iPhone) where the async clipboard API can silently fail.
+// iOS gotchas handled here: a read-only field cannot be selected by script (the copy then "succeeds"
+// with nothing in it), the selection must be made with a Range, and we also hand the text to the copy
+// event directly so the right bytes go out whatever the selection ended up being.
+function legacyCopy(text){
+  let ta = null, onCopy = null;
+  try {
+    ta = document.createElement('textarea');
+    ta.value = text; ta.contentEditable = 'true'; ta.spellcheck = false; ta.setAttribute('aria-hidden', 'true');
+    ta.style.cssText = 'position:fixed;top:0;left:0;width:2px;height:2px;opacity:0;font-size:16px;border:0;padding:0;';
+    document.body.appendChild(ta);
+    let handled = false;
+    onCopy = e => { try { e.clipboardData.setData('text/plain', text); e.preventDefault(); handled = true; } catch {} };
+    document.addEventListener('copy', onCopy, true);
+    ta.focus({ preventScroll: true });
+    const range = document.createRange(); range.selectNodeContents(ta);
+    const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+    ta.setSelectionRange(0, text.length);
+    const ok = !!(document.execCommand && document.execCommand('copy'));
+    sel.removeAllRanges();
+    return ok || handled;
+  } catch { return false; }
+  finally { if (onCopy) document.removeEventListener('copy', onCopy, true); if (ta) ta.remove(); }
+}
+const IOS_LIKE = /iP(ad|hone|od)/.test(navigator.platform) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+async function copyText(value, okMsg, label){
+  const write = async () => {
+    if (typeof value === 'string'){
+      // On iOS the legacy path is the reliable one, so try it first there; elsewhere prefer the async API.
+      if (IOS_LIKE && legacyCopy(value)) return value;
+      if (navigator.clipboard && navigator.clipboard.writeText){ try { await navigator.clipboard.writeText(value); return value; } catch {} }
+      if (legacyCopy(value)) return value;
+      throw new Error('copy failed');
+    }
+    if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write){
+      try {
+        const item = new ClipboardItem({ 'text/plain': value.then(t => new Blob([t], { type: 'text/plain' })) });
+        await navigator.clipboard.write([item]); return value;
+      } catch {}
+    }
+    const text = await value;
+    if (navigator.clipboard && navigator.clipboard.writeText){ try { await navigator.clipboard.writeText(text); return text; } catch {} }
+    if (legacyCopy(text)) return text;
+    throw new Error('copy failed');
+  };
+  try { const t = await write(); toast(okMsg(t)); return true; }
+  catch { copyDialog(await value, label); return false; }
+}
+function copyDialog(text, label){
+  const v = $('veil'), inp = $('dlgIn');
+  $('dlgMsg').textContent = label; inp.style.display = 'block'; inp.value = text; inp.readOnly = false; inp.oninput = () => { inp.value = text; };
+  $('dlgOk').textContent = 'Copy'; v.classList.add('open');
+  const done = () => { v.classList.remove('open'); $('dlgOk').textContent = 'OK'; inp.oninput = null; $('dlgOk').onclick = $('dlgNo').onclick = null; v.onclick = null; inp.onkeydown = null; };
+  $('dlgOk').onclick = () => {
+    // Runs inside the button's own tap: the selection-based copy first (reliable on iOS), then the async API.
+    if (legacyCopy(text)){ toast('Copied'); done(); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => { toast('Copied'); done(); }, () => toast('Long-press the text, Select All, then Copy'));
+    else toast('Long-press the text, Select All, then Copy');
+  };
+  $('dlgNo').onclick = done; v.onclick = e => { if (e.target === v) done(); }; inp.onkeydown = e => { if (e.key === 'Escape') done(); };
+  setTimeout(() => { inp.focus(); try { inp.setSelectionRange(0, text.length); } catch {} }, 0);
+}
+function showHelp(){
+  const groups = [
+    ['Tools', [['P', 'Pencil'], ['L', 'Line'], ['R', 'Rectangle'], ['O', 'Ellipse'], ['E', 'Eraser'], ['G', 'Fill bucket'], ['V', 'Move layer']]],
+    ['Drawing', [['[  ]', 'Brush size'], ['Pinch / Ctrl+scroll', 'Zoom the canvas'], ['Ctrl/⌘ Z', 'Undo'], ['Shift Ctrl/⌘ Z', 'Redo'], ['Arrows', 'Nudge layer (Move tool)'], ['Shift Arrows', 'Nudge 10 px']]],
+    ['Frames', [[', .', 'Previous / next frame (frame-by-frame)']]],
+    ['App', [['Space', 'Play / pause'], ['Ctrl/⌘ S', 'Save project'], ['F', 'Full screen'], ['?', 'This list']]],
+  ];
+  const v = $('veil'), box = v.firstElementChild, msg = $('dlgMsg');
+  box.classList.add('wide'); $('dlgIn').style.display = 'none'; $('dlgNo').style.display = 'none';
+  msg.innerHTML = '<strong>Keyboard shortcuts</strong><div class="keys">' + groups.map(([h, rows]) => `<div class="h">${h}</div>` + rows.map(([k, t]) => `<kbd>${k}</kbd><span>${t}</span>`).join('')).join('') + '</div>';
+  v.classList.add('open');
+  const done = () => { v.classList.remove('open'); box.classList.remove('wide'); $('dlgNo').style.display = ''; msg.innerHTML = ''; $('dlgOk').onclick = null; v.onclick = null; window.removeEventListener('keydown', esc, true); };
+  const esc = e => { if (e.key === 'Escape'){ e.stopPropagation(); done(); } };
+  $('dlgOk').onclick = done; v.onclick = e => { if (e.target === v) done(); }; window.addEventListener('keydown', esc, true);
+  setTimeout(() => $('dlgOk').focus(), 0);
+}
+$('help').addEventListener('click', showHelp);

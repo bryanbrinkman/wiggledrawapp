@@ -1,0 +1,13 @@
+{
+  "name": "chainpainter",
+  "private": true,
+  "type": "module",
+  "description": "ChainPainter: draw animated SVGs and mint them on-chain. The app is the single generated file index.html.",
+  "scripts": {
+    "bundle": "node scripts/build.mjs",
+    "check": "node scripts/build.mjs --check",
+    "lint": "node scripts/build.mjs --emit && eslint .",
+    "test": "node scripts/build.mjs --check && node --test --test-concurrency=1 \"tests/**/*.test.mjs\"",
+    "test:unit": "node --test \"tests/unit/**/*.test.mjs\""
+  }
+}

@@ -448,7 +448,6 @@ function moveLayer(dx, dy){
   translateLayer(L, dx, dy, moveFrame()); recordMove(L, dx, dy); invalidate(); draw();
 }
 function layer(){ return S.layers[S.active]; }
-
 // ---------- deterministic jitter (same in preview and export) ----------
 function rand(seed){ // mulberry32
   let a = seed >>> 0;
@@ -503,7 +502,6 @@ function pathFrom(p, closed, smooth){
   }
   return d.replace(/([lqt]) /g, '$1');
 }
-
 // ---------- geometry helpers ----------
 // Douglas-Peucker: keep only the points that change the curve's shape by more than eps pixels.
 // A slow, straight-ish stroke collapses to a handful of points instead of one per pointer sample.
@@ -535,7 +533,6 @@ function shapePts(tool, a, b){
   for (let i = 0; i < n; i++){ const t = i / n * Math.PI * 2; pts.push([cx + Math.cos(t) * rx, cy + Math.sin(t) * ry]); }
   return { pts, closed: true, sharp: false };
 }
-
 // ---------- canvas preview ----------
 // Each layer renders to its own offscreen canvas so the eraser only cuts that layer (matches the SVG mask export).
 const cv = $('c'), ctx = cv.getContext('2d');
@@ -679,7 +676,6 @@ document.querySelectorAll('.fs').forEach(b => b.addEventListener('click', toggle
 function syncFsButtons(){ const on = !!(document.fullscreenElement || document.webkitFullscreenElement); document.querySelectorAll('.fs').forEach(b => { b.setAttribute('aria-pressed', String(on)); b.title = on ? 'Exit full screen (F)' : 'Full screen (F)'; }); requestAnimationFrame(fitCanvas); }
 document.addEventListener('fullscreenchange', syncFsButtons); document.addEventListener('webkitfullscreenchange', syncFsButtons);
 window.addEventListener('resize', fitCanvas);
-
 // ---------- fill bucket ----------
 // Flood-fills the tapped region on a 1:1 raster of everything visible, traces the region's outline (and holes)
 // into polygons, simplifies them, and stores the result as a filled path beneath the strokes on the active layer.
@@ -780,7 +776,6 @@ function bucketAt(p){
   if (budgetBytes() > LIMIT()){ L.strokes.splice(at, 1); flashCanvas(); toast('That fill would go over 96 KB. ' + FULL_HINT); return; }
   L.ops.push({ t: 'insert', idx: at }); L.redo = []; invalidate(); draw();
 }
-
 // ---------- input ----------
 let drawing = false, start = null, raw = [], moving = false, moved = [0, 0];
 function pos(e){
@@ -882,7 +877,6 @@ cv.addEventListener('pointercancel', () => {
   if (moving){ moving = false; if (moved[0] || moved[1]) recordMove(layer(), moved[0], moved[1]); invalidate(); }
   drawing = false; live = null; pendingFill = null; draw();
 });
-
 // ---------- in-page dialogs (styled to match the app; also work where native confirm/prompt are blocked) ----------
 function dialog(msg, withInput, def){
   return new Promise(res => {
@@ -992,7 +986,6 @@ $('help').addEventListener('click', showHelp);
   v.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', () => copyText(b.dataset.copy, t => 'Copied ' + t, 'Copy this')));
 }
 const askText = (msg, def) => dialog(msg, true, def);
-
 // ---------- tool controls ----------
 document.querySelectorAll('.tool').forEach(b => b.addEventListener('click', () => {
   document.querySelectorAll('.tool').forEach(x => x.setAttribute('aria-pressed', 'false'));
@@ -1258,7 +1251,6 @@ $('delLayer').addEventListener('click', async () => {
   if (L.strokes.length && !(await ask('Delete layer "' + L.name + '" and its ' + L.strokes.length + ' strokes?'))) return;
   S.layers.splice(S.active, 1); S.active = Math.max(0, S.active - 1); renderLayers(); invalidate(); draw();
 });
-
 // ---------- project save / open ----------
 function projectJSON(){
   return JSON.stringify({ app: 'chainpainter', v: 2, name: S.name, desc: S.desc, abxChain: S.abxChain, anim: S.anim, cur: S.cur, w: S.w, h: S.h, bg: S.bg, amp: S.amp, fps: S.fps, frames: S.frames, seed: S.seed,
@@ -1310,7 +1302,6 @@ $('fileIn').addEventListener('change', e => {
   rd.onload = () => { try { loadProject(JSON.parse(rd.result)); autosave(); toast('Opened ' + S.name); } catch (err) { toast(err.message || 'Could not open that file'); } };
   rd.readAsText(f); e.target.value = '';
 });
-
 // ---------- SVG export ----------
 // Self-contained SMIL animation: each path cycles its jittered frames. Eraser strokes become a per-layer mask.
 // The drawing is written once per frame as a frame group; one <animate> per group toggles which is displayed.
@@ -1402,7 +1393,6 @@ $('download').addEventListener('click', () => {
   if (!totalStrokes()) { toast('Draw something first'); return; }
   saveFile((S.name || 'chainpainter') + '.svg', toSVG(), 'SVG saved');
 });
-
 // ---------- on-chain size tiers ----------
 // The SVG's byte size decides how it is minted (see the mint module):
 //   green  up to 4 KB   one transaction, the SVG goes inline in the mint
@@ -1587,7 +1577,6 @@ async function downloadGIF(){
 $('abxChain').addEventListener('change', () => { S.abxChain = $('abxChain').value; autosave(); });
 $('tokName').addEventListener('input', () => { S.name = tokenName().replace(/[^\w\- ]+/g, '').slice(0, 40) || 'untitled'; updateStat(); autosave(); });
 $('tokDesc').addEventListener('input', () => { S.desc = $('tokDesc').value; updateStat(); autosave(); });
-
 // ---------- share links ----------
 // The whole project is deflated and base64url-encoded into the URL fragment: #v=1.<data> (1 = deflate-raw,
 // 0 = plain). Nothing leaves the browser; the link doubles as a backup and can be remixed by anyone.
@@ -1652,7 +1641,6 @@ function enterView(obj){
   fitCanvas();
 }
 window.addEventListener('hashchange', () => { if (location.hash.startsWith('#v=')) location.reload(); });
-
 // ---------- collapsible sidebar sections ----------
 // Defaults: on phones only Color starts open (it sits right under the canvas); on wide screens Project, Export and Mint start collapsed.
 // Each section's state is then remembered per browser.
@@ -2356,7 +2344,6 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
 // Test hooks (pure functions only; nothing here touches a wallet).
 window.__abxMint = { encodeWriteChunks, encodeWriteManifest, CHUNK_TOPIC, SINGLE_STORE_MAX, friendly, encodeWriteContent, readerValue, decodeBytes, MANIFEST_TOPIC, CHUNK_STORE, INLINE_MAX, parseTokenURI, attributesJSON, keccakHex, utf8, encodeCall, encodeDeploy, encodeSeriesDeploy, encodePredict, encodeMintPiece, buildParams, buildSeriesParams, pieceFields, selector, PARAMS_T, SERIES_PARAMS_T, FACTORY, SERIES_FACTORY, RENDERER, checksum, tag, decodeString, mintedIds, TRANSFER_TOPIC };
 })();
-
 </script>
 </body>
 </html>

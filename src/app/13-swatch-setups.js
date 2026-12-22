@@ -1,0 +1,93 @@
+// ---------- swatch setups: named sets of the colours added with +, kept in this browser ----------
+const LS_SETUPS = 'chainpainter:swatch-setups';
+function loadSetups(){
+  try {
+    const v = JSON.parse(localStorage.getItem(LS_SETUPS) || '[]');
+    return (Array.isArray(v) ? v : []).filter(x => x && typeof x.name === 'string' && Array.isArray(x.colors))
+      .map(x => ({ name: x.name.slice(0, 40), colors: x.colors.filter(c => /^#[0-9a-f]{6}$/i.test(c)).slice(0, 64), pastels: !!x.pastels }));
+  } catch { return []; }
+}
+const storeSetups = list => { try { localStorage.setItem(LS_SETUPS, JSON.stringify(list.slice(0, 30))); } catch {} };
+function applySetup(x){
+  CUSTOM = [...x.colors]; saveCustom(); setPastels(!!x.pastels, true); renderPalette();
+  toast(x.name ? 'Loaded swatch setup "' + x.name + '"' : 'Back to the default swatches');
+}
+$('palSave').addEventListener('click', async () => {
+  const pastels = document.body.classList.contains('pastels');
+  if (!CUSTOM.length && !pastels){ toast('Add colours with + first, then save the setup'); return; }
+  const name = await askText('Name this swatch setup', 'My palette'); if (name === null) return;
+  const n = name.trim().slice(0, 40) || 'My palette';
+  storeSetups([{ name: n, colors: [...CUSTOM], pastels }, ...loadSetups().filter(x => x.name !== n)]);
+  toast('Saved swatch setup "' + n + '"');
+});
+$('palLoad').addEventListener('click', () => {
+  const v = $('veil'), msg = $('dlgMsg');
+  $('dlgIn').style.display = 'none'; $('dlgNo').style.display = 'none';
+  const done = () => { v.classList.remove('open'); $('dlgNo').style.display = ''; msg.innerHTML = ''; $('dlgOk').onclick = null; v.onclick = null; window.removeEventListener('keydown', esc, true); };
+  const esc = e => { if (e.key === 'Escape'){ e.stopPropagation(); done(); } };
+  const mk = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  const row = (x, removable) => {
+    const r = mk('div', 'srow'), b = mk('button', 'setup'), chips = mk('span', 'chips');
+    b.append(mk('span', '', x.name || 'Default swatches'), chips);
+    (x.name ? x.colors : PALETTE).forEach(c => { const i = mk('i'); i.style.background = c; i.title = c; chips.append(i); });
+    b.addEventListener('click', () => { applySetup(x); done(); });
+    r.append(b);
+    if (removable){ const del = mk('button', 'small', '×'); del.title = 'Delete this setup'; del.setAttribute('aria-label', 'Delete ' + x.name);
+      del.addEventListener('click', () => { storeSetups(loadSetups().filter(y => y.name !== x.name)); render(); }); r.append(del); }
+    return r;
+  };
+  const render = () => {
+    msg.innerHTML = ''; msg.append(mk('strong', '', 'Swatch setups'));
+    const wrap = mk('div', 'setups'), list = loadSetups();
+    if (!list.length) wrap.append(mk('div', 'note', 'Nothing saved yet. Add colours with +, then press the save icon.'));
+    list.forEach(x => wrap.append(row(x, true)));
+    wrap.append(row({ name: '', colors: [], pastels: false }, false), mk('div', 'note', 'Loading a setup replaces the colours you added with +. Setups are kept in this browser.'));
+    msg.append(wrap);
+  };
+  render(); v.classList.add('open');
+  $('dlgOk').onclick = done; v.onclick = e => { if (e.target === v) done(); }; window.addEventListener('keydown', esc, true);
+  setTimeout(() => $('dlgOk').focus(), 0);
+});
+function setColor(c){
+  S.color = c; $('custom').value = c;
+  pal.querySelectorAll('.swatch').forEach(s => s.setAttribute('aria-pressed', s.dataset.color === c ? 'true' : 'false'));
+}
+// Safari's colour picker fires only "change" (Chrome fires "input" live), so listen to both.
+['input', 'change'].forEach(ev => $('custom').addEventListener(ev, e => setColor(e.target.value)));
+function setPastels(on, quiet){
+  document.body.classList.toggle('pastels', on);
+  try { localStorage.setItem('chainpainter:pastels', on ? '1' : '0'); } catch {}
+  if (!quiet) toast(on ? 'Brinkman pastels unlocked' : 'Pastels hidden');
+}
+$('secret').addEventListener('click', () => setPastels(!document.body.classList.contains('pastels')));
+try { if (localStorage.getItem('chainpainter:pastels') === '1') setPastels(true, true); } catch {}
+function bindRange(id, key, out, after){
+  $(id).addEventListener('input', e => { S[key] = +e.target.value; $(out).value = e.target.value; if (after) after(); });
+}
+bindRange('size', 'size', 'sizeOut');
+let wigScope = 'all'; // 'all' edits the global Amount (and clears per-layer overrides); 'layer' edits only the selected layer
+function syncAmpSlider(){
+  const v = wigScope === 'layer' ? layerAmp(layer()) : S.amp;
+  $('amp').value = v; $('ampOut').value = v;
+  $('wigScope').textContent = wigScope === 'layer' ? 'This layer' : 'All layers';
+  $('wigScope').setAttribute('aria-pressed', String(wigScope === 'layer'));
+}
+$('amp').addEventListener('input', e => {
+  const v = +e.target.value; $('ampOut').value = v;
+  if (wigScope === 'layer') layer().amp = v;
+  else { S.amp = v; S.layers.forEach(L => { delete L.amp; }); }
+  renderLayers(); invalidate(); draw();
+});
+$('wigScope').addEventListener('click', () => { wigScope = wigScope === 'all' ? 'layer' : 'all'; syncAmpSlider(); });
+bindRange('fps', 'fps', 'fpsOut', autosave);
+bindRange('frames', 'frames', 'framesOut', () => { S.cur = Math.min(S.cur, S.frames - 1); renderFrames(); invalidate(); draw(); });
+['input', 'change'].forEach(ev => $('bg').addEventListener(ev, e => { if (S.bg === e.target.value) return; S.bg = e.target.value; invalidate(); draw(); }));
+$('play').addEventListener('click', e => {
+  S.playing = !S.playing; e.target.textContent = S.playing ? 'Pause' : 'Play';
+  e.target.setAttribute('aria-pressed', String(S.playing));
+  if (!S.playing && S.anim) frame = S.cur;
+  $('fplay').textContent = e.target.textContent; $('fplay').setAttribute('aria-pressed', String(S.playing));
+  renderFrames(); draw();
+});
+$('fplay').addEventListener('click', () => $('play').click());
+function totalStrokes(){ return S.layers.reduce((n, L) => n + L.strokes.length, 0); }
