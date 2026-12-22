@@ -257,6 +257,31 @@ button:disabled{opacity:.45;cursor:default;transform:none;box-shadow:var(--shado
 .sel-count{font-size:12px;color:var(--muted)}
 .selbar [hidden],label.sl[hidden]{display:none}
 .tools .tool,.tools .tbtn{padding:4px 8px}
+
+/* Save indicator, the large sheet dialog and the project list. */
+.savestate{font-size:12px;color:var(--muted);margin-left:auto;white-space:nowrap}
+.savestate::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#2fa84f;margin-right:5px;vertical-align:baseline}
+.savestate[data-state="saving"]::before{background:#d9a400}
+.savestate[data-state="draft"]::before{background:#ff8a00}
+.savestate[data-state="error"]{color:#b3261e;font-weight:700}
+.savestate[data-state="error"]::before{background:#d92d20}
+.sheetveil{z-index:8}
+.dlg.sheet{max-width:640px;max-height:min(86vh,760px);display:flex;flex-direction:column;padding:12px}
+.dlg.sheet.xwide{max-width:900px}
+.sheet .pop-h{margin-bottom:8px;font-size:15px}
+.sheet-body{overflow:auto;-webkit-overflow-scrolling:touch;min-height:60px;display:flex;flex-direction:column;gap:8px}
+.sheet-body .empty{font-size:14px;color:var(--muted);padding:14px 4px}
+.plist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.pitem{display:flex;gap:10px;align-items:flex-start;padding:8px;border:2px solid var(--chrome-edge);background:var(--paper);color:#161616}
+.pitem.cur{border-color:var(--accent)}
+.pthumb{width:72px;height:72px;flex:none;object-fit:contain;background:#fff;border:1px solid var(--chrome-edge)}
+.pthumb.broken{display:flex;align-items:center;justify-content:center;font-size:24px;color:#b3261e}
+.pinfo{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
+.pinfo b{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pmeta{font-size:12px;color:#555}
+.pacts{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+.pacts .ok{background:var(--accent);color:#fff;border-color:#8a2812}
+.pacts .danger{color:#b3261e}
 </style>
 </head>
 <body>
@@ -287,6 +312,7 @@ button:disabled{opacity:.45;cursor:default;transform:none;box-shadow:var(--shado
 <div class="status" id="status" aria-live="polite">
   <span class="budget" id="budget" data-tier="0"><i><b></b></i><span id="budgetOut">0 KB</span></span>
   <span class="stat" id="stat">0 strokes</span>
+  <span class="savestate" id="saveState" data-state="saved" aria-live="off">Saved</span>
   <span class="spacer"></span>
   <button class="small" id="fit" title="Simplify strokes (then reduce frames) until the SVG is back under 48 KB">Fit to 48 KB</button>
 </div>
@@ -408,17 +434,22 @@ button:disabled{opacity:.45;cursor:default;transform:none;box-shadow:var(--shado
   </select></label>
 </div>
 
-<h2 class="sec collapsed" data-sec="project"><button class="sec-t" aria-expanded="false">Project <span class="dim">title · new · open · save</span></button></h2>
+<h2 class="sec collapsed" data-sec="project"><button class="sec-t" aria-expanded="false">Project <span class="dim">title · projects · files</span></button></h2>
 <div class="export">
   <div class="row">
     <label class="field" title="Name of this drawing: used for downloads, the share link and the minted artwork">Title <input type="text" id="tokName" maxlength="80" placeholder="untitled"></label>
   </div>
   <div class="row">
-    <button id="newProj" title="Start a blank drawing">New</button>
-    <button id="openProj" title="Open a saved .chainpainter.json file">Open…</button>
-    <button id="saveProj" title="Save the project as a file (Ctrl/⌘ S)">Save…</button>
-    <input type="file" id="fileIn" accept=".json,application/json">
+    <button id="newProj" title="Start a blank drawing. The current one stays in Projects">New</button>
+    <button id="projList" title="Your drawings saved in this browser: open, rename, duplicate, download or delete">Projects…</button>
+    <button id="copyProj" title="Save a named copy of the drawing as it is now">Save a copy…</button>
   </div>
+  <div class="row">
+    <button id="saveProj" title="Download the project as a .chainpainter.json file (Ctrl/⌘ S)">Download file…</button>
+    <button id="openProj" title="Import a .chainpainter.json file as a new project">Import file…</button>
+    <input type="file" id="fileIn" accept=".json,application/json" aria-label="Project file to import">
+  </div>
+  <p class="hint">Saved automatically in this browser. Download a file for a copy you control.</p>
 </div>
 
 <h2 class="sec collapsed" data-sec="export"><button class="sec-t" aria-expanded="false">Export &amp; share <span class="dim">SVG · PNG · GIF · link</span></button></h2>
@@ -457,6 +488,10 @@ button:disabled{opacity:.45;cursor:default;transform:none;box-shadow:var(--shado
   <div class="row qr"><span class="k">X Money</span><span class="v">scan in the X app</span></div>
   <img src="tip-qr.png" alt="X Money QR code for Brinkman" width="180" height="180" loading="lazy">
   <div class="btns"><button id="tipClose">Close</button></div>
+</div></div>
+<div class="veil sheetveil" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle"><div class="dlg wide sheet">
+  <div class="pop-h"><b id="sheetTitle"></b><button class="small" id="sheetClose" aria-label="Close">×</button></div>
+  <div class="sheet-body" id="sheetBody"></div>
 </div></div>
 <div class="veil" id="veil" role="dialog" aria-modal="true" aria-labelledby="dlgMsg"><div class="dlg">
   <p id="dlgMsg"></p><input id="dlgIn" type="text" maxlength="40">
@@ -1184,6 +1219,110 @@ function snapAngle(a, { force = false, step = Math.PI / 12, reach = Math.PI / 60
   if (force) return Math.round(a / step) * step;
   const q = Math.round(a / (Math.PI / 4)) * (Math.PI / 4);
   return Math.abs(a - q) <= reach ? q : a;
+}
+// ── src/lib/store.js ──
+// Projects kept in the browser. The storage itself is a small async backend (IndexedDB in the app, a Map in tests);
+// this layer adds record versioning, summaries for the project list, and validation on the way out, so a damaged
+// or foreign record can never reach the editor.
+
+const STORE_VERSION = 1;
+// kind: 'quota' (storage full) | 'unavailable' (no storage, e.g. some private modes) | 'missing' | 'corrupt' | 'newer'
+class StoreError extends Error { constructor(kind, message){ super(message); this.name = 'StoreError'; this.kind = kind; } }
+const asStoreError = e => e instanceof StoreError ? e
+  : new StoreError(e && (e.name === 'QuotaExceededError' || /quota/i.test(e.message || '')) ? 'quota' : 'unavailable', (e && e.message) || 'Browser storage failed');
+
+function idbBackend(name = 'chainpainter'){
+  let dbp = null;
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    let rq; try { rq = indexedDB.open(name, 1); } catch (e) { dbp = null; rej(new StoreError('unavailable', 'Browser storage is not available')); return; }
+    rq.onupgradeneeded = () => { const db = rq.result; if (!db.objectStoreNames.contains('projects')) db.createObjectStore('projects', { keyPath: 'id' }); };
+    rq.onsuccess = () => { const db = rq.result; db.onversionchange = () => { db.close(); dbp = null; }; db.onclose = () => { dbp = null; }; res(db); };
+    rq.onerror = () => { dbp = null; rej(new StoreError('unavailable', 'Browser storage is not available')); };
+  }));
+  const tx = async (mode, fn) => {
+    const db = await open();
+    return new Promise((res, rej) => {
+      let t, rq, out;
+      try { t = db.transaction('projects', mode); rq = fn(t.objectStore('projects')); } catch (e) { dbp = null; rej(asStoreError(e)); return; }
+      rq.onsuccess = () => { out = rq.result; };
+      t.oncomplete = () => res(out);
+      t.onabort = t.onerror = () => rej(asStoreError(t.error || rq.error));
+    });
+  };
+  return { all: () => tx('readonly', s => s.getAll()), get: id => tx('readonly', s => s.get(id)), put: rec => tx('readwrite', s => s.put(rec)), del: id => tx('readwrite', s => s.delete(id)) };
+}
+// For tests: behaves like the real thing, including copying on the way in and out, and an optional size limit.
+function memoryBackend({ map = new Map(), limit = Infinity } = {}){
+  const copy = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+  const used = () => { let n = 0; for (const v of map.values()) n += JSON.stringify(v).length; return n; };
+  return {
+    map,
+    all: async () => [...map.values()].map(copy),
+    get: async id => copy(map.get(id)),
+    put: async rec => { const old = map.get(rec.id); map.set(rec.id, copy(rec)); if (used() > limit){ if (old) map.set(rec.id, old); else map.delete(rec.id); const e = new Error('The quota has been exceeded'); e.name = 'QuotaExceededError'; throw asStoreError(e); } },
+    del: async id => { map.delete(id); },
+  };
+}
+
+// Records written by an older version of this file are brought forward here, one step per version.
+function upgradeRecord(rec){
+  if (!rec || typeof rec !== 'object' || typeof rec.id !== 'string' || !rec.doc || typeof rec.doc !== 'object') throw new StoreError('corrupt', 'This saved project is damaged and cannot be read');
+  const v = Number.isInteger(rec.v) ? rec.v : 1;
+  if (v > STORE_VERSION || (Number.isInteger(rec.doc.v) && rec.doc.v > DOC_VERSION)) throw new StoreError('newer', 'This project was saved by a newer ChainPainter. Reload the page to update, then open it again.');
+  return rec;   // v1 is current; future versions add their steps above this line
+}
+const summary = rec => {
+  try { upgradeRecord(rec); } catch (e) { return { id: String(rec && rec.id), name: (rec && typeof rec.name === 'string' && rec.name) || 'unreadable project', updated: (rec && +rec.updated) || 0, broken: e.kind }; }
+  return { id: rec.id, name: typeof rec.name === 'string' && rec.name ? rec.name : 'untitled', created: +rec.created || 0, updated: +rec.updated || 0, strokes: +rec.strokes || 0, bytes: +rec.bytes || 0, w: +rec.w || 0, h: +rec.h || 0 };
+};
+
+class Projects {
+  constructor(backend, { now = () => Date.now(), newId = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) } = {}){
+    this.backend = backend; this.now = now; this.newId = newId; this.created = new Map();
+  }
+  // Writes the project. Everything up to the write is synchronous, so the saved state is exactly the one passed in.
+  save(id, doc, t = this.now()){
+    if (!this.created.has(id)) this.created.set(id, t);
+    const rec = { id, v: STORE_VERSION, name: doc.name || 'untitled', created: this.created.get(id), updated: t, strokes: countStrokes(doc), bytes: JSON.stringify(doc).length, w: doc.w, h: doc.h, doc };
+    return this.backend.put(rec).then(() => rec, e => { throw asStoreError(e); });
+  }
+  async list(){
+    let recs; try { recs = await this.backend.all(); } catch (e) { throw asStoreError(e); }
+    for (const r of recs) if (r && r.id && +r.created) this.created.set(r.id, +r.created);
+    return recs.filter(r => r && typeof r === 'object').map(summary).sort((a, b) => b.updated - a.updated);
+  }
+  // Returns { doc, updated, name }: doc is a validated, current-format project that shares nothing with storage.
+  async load(id){
+    let rec; try { rec = await this.backend.get(id); } catch (e) { throw asStoreError(e); }
+    if (!rec) throw new StoreError('missing', 'That project is no longer in this browser');
+    upgradeRecord(rec);
+    let doc; try { doc = cleanProject(rec.doc); } catch { throw new StoreError('corrupt', 'This saved project is damaged and cannot be read'); }
+    if (+rec.created) this.created.set(id, +rec.created);
+    return { doc, updated: +rec.updated || 0, name: doc.name };
+  }
+  // The stored document exactly as it is, for downloading a project that cannot be opened.
+  async raw(id){ try { const rec = await this.backend.get(id); return rec ? rec.doc : null; } catch (e) { throw asStoreError(e); } }
+  async duplicate(id, name){
+    const { doc } = await this.load(id), nid = this.newId();
+    doc.name = (name || (doc.name === 'untitled' ? 'untitled' : doc.name) + ' copy').slice(0, 40);
+    await this.save(nid, doc); return nid;
+  }
+  async rename(id, name){ const { doc, updated } = await this.load(id); doc.name = name; await this.save(id, doc, updated); }
+  async remove(id){ try { await this.backend.del(id); this.created.delete(id); } catch (e) { throw asStoreError(e); } }
+}
+
+// "5 min ago" for the project list.
+function ago(t, now = Date.now()){
+  const s = Math.max(0, (now - t) / 1000);
+  if (s < 45) return 'just now'; if (s < 3600) return Math.round(s / 60) + ' min ago'; if (s < 86400) return Math.round(s / 3600) + ' h ago';
+  if (s < 86400 * 2) return 'yesterday'; if (s < 86400 * 14) return Math.round(s / 86400) + ' days ago';
+  return new Date(t).toISOString().slice(0, 10);
+}
+// Which of two copies of a project to open: the browser's main storage or the crash-safe draft.
+// The draft wins only when it is genuinely newer (it is written first, so it survives a tab that died mid-save).
+function pickNewest(stored, draft){
+  if (draft && draft.doc && (!stored || +draft.t > stored.updated + 5)) return { from: 'draft', doc: draft.doc, recovered: !!stored };
+  return stored ? { from: 'store', doc: stored.doc, recovered: false } : null;
 }
 // ── src/lib/symmetry.js ──
 // Symmetry modes → the list of extra placements (matrices) a stroke gets. The identity is implied and not listed.
@@ -2275,6 +2414,29 @@ function dialog(msg, withInput, def){
   });
 }
 const ask = msg => dialog(msg, false);
+// A larger panel for lists and previews (projects, export preview, shortcuts). build(body, close) fills it.
+// Escape or a click outside closes it, and focus goes back to whatever opened it.
+let sheetClose = null;
+function openSheet(title, build, { wide = false } = {}){
+  if (sheetClose) sheetClose();
+  const v = $('sheet'), body = $('sheetBody'), opener = document.activeElement;
+  $('sheetTitle').textContent = title; body.textContent = ''; v.firstElementChild.classList.toggle('xwide', wide); v.classList.add('open');
+  const close = () => { if (sheetClose !== close) return; sheetClose = null; v.classList.remove('open'); body.textContent = ''; window.removeEventListener('keydown', key, true); if (opener && opener.focus) opener.focus({ preventScroll: true }); };
+  const key = e => {
+    if ($('veil').classList.contains('open')) return;   // a question on top of the sheet gets the keys first
+    if (e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); close(); return; }
+    if (e.key === 'Tab'){   // keep focus inside the panel
+      const f = [...v.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter(x => !x.disabled && x.offsetParent !== null);
+      if (!f.length) return; const first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first){ e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last){ e.preventDefault(); first.focus(); }
+    }
+  };
+  sheetClose = close; window.addEventListener('keydown', key, true);
+  $('sheetClose').onclick = close; v.onclick = e => { if (e.target === v) close(); };
+  setTimeout(() => $('sheetClose').focus({ preventScroll: true }), 0);
+  Promise.resolve(build(body, close)).catch(err => { body.textContent = (err && err.message) || 'Something went wrong'; });
+  return close;
+}
 // Clipboard writes must happen inside the user's tap on WebKit (Safari, and every browser on iPad/iPhone).
 // Order of attempts: a string is written synchronously; a pending value goes through ClipboardItem with a
 // promise, which WebKit accepts; otherwise await it and try writeText; if all fail, show a dialog whose
@@ -2562,10 +2724,19 @@ $('frDup').addEventListener('click', () => addFrame(true));
 $('frDel').addEventListener('click', deleteFrame);
 $('allFrames').addEventListener('click', () => { allFrames = !allFrames; renderFrames(); toast(allFrames ? 'New strokes show on every frame' : 'New strokes belong to the current frame'); });
 $('onion').addEventListener('click', () => { onionOn = !onionOn; renderFrames(); draw(); });
+// Changing the canvas size keeps the drawing: it is scaled to fit the new canvas and centred. One undo step.
 $('dims').addEventListener('change', async e => {
   const [w, h] = e.target.value.split(',').map(Number);
-  if (totalStrokes() && !(await ask('Changing size clears all layers. Continue?'))) { e.target.value = S.w + ',' + S.h; return; }
-  S.w = w; S.h = h; S.layers.forEach(L => { L.strokes = []; }); invalidate(); fitCanvas();
+  if (!(w >= 16 && h >= 16) || (w === S.w && h === S.h)){ syncDims(); return; }
+  if (totalStrokes()){
+    if (!(await ask('Resize the canvas to ' + w + ' × ' + h + '? The drawing is scaled to fit. Undo brings it back.'))){ syncDims(); return; }
+    const k = Math.min(w / S.w, h / S.h), T = mMul(mTranslate((w - S.w * k) / 2, (h - S.h * k) / 2), mScale(k, k, 0, 0));
+    const before = S.layers.map(L => L.strokes), ow = S.w, oh = S.h;
+    S.layers.forEach(L => { L.strokes = L.strokes.map(st => transformStroke(st, T)); }); S.w = w; S.h = h; touch();
+    if (budgetBytes() > LIMIT()){ S.layers.forEach((L, i) => { L.strokes = before[i]; }); S.w = ow; S.h = oh; touch(); syncDims(); flashCanvas(); toast('At that size the drawing would go over 96 KB. ' + FULL_HINT); return; }
+  } else { S.w = w; S.h = h; }
+  SYM.cx = SYM.cy = null; SEL.set = new Set();
+  syncDims(); invalidate(); fitCanvas(); renderSel();
 });
 $('undo').addEventListener('click', undoDoc);
 $('redo').addEventListener('click', redoDoc);
@@ -2575,7 +2746,7 @@ window.addEventListener('keydown', e => {
   if (e.key.toLowerCase() === 'f' && !e.metaKey && !e.ctrlKey && !e.altKey && !(e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range')){ e.preventDefault(); toggleFullscreen(); return; }
   if (viewing) return;
   if (e.target && (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.target.type !== 'range' || e.target.isContentEditable)) return;   // typing: every key belongs to the field
-  if (document.querySelector('#veil.open')) return;
+  if (document.querySelector('.veil.open')) return;
   if (selectKey(e)){ e.preventDefault(); return; }
   if (S.tool === 'move' && /^Arrow(Up|Down|Left|Right)$/.test(e.key)){
     e.preventDefault(); const n = e.shiftKey ? 10 : 1;
@@ -2649,14 +2820,35 @@ $('delLayer').addEventListener('click', async () => {
   if (L.strokes.length && !(await ask('Delete layer "' + L.name + '" and its ' + L.strokes.length + ' strokes?'))) return;
   S.layers.splice(S.active, 1); S.active = Math.max(0, S.active - 1); renderLayers(); invalidate(); draw();
 });
-// ---------- project save / open ----------
+// ---------- projects: autosave, recovery, the project list, files ----------
+// Every drawing is a project kept in this browser (IndexedDB, see lib/store.js). Changes are saved a moment after
+// they happen. A second, synchronous copy of the open project goes to localStorage first, so a tab that dies
+// mid-save still comes back. Opening a link, a file or a remix always starts a new project: nothing that was
+// saved is ever replaced by something opened from outside.
+const store = new Projects(idbBackend());
+const LS_DRAFT = 'chainpainter:draft', LS_CURRENT = 'chainpainter:current', LS_LEGACY = ['chainpainter:project', 'wiggle-paint:project'];
+let projectId = null, autoT = null, saveSeq = 0, saveInfo = { state: 'saved', t: 0 }, warnedSave = false;
+const lsGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } };
+const lsDel = k => { try { localStorage.removeItem(k); } catch { /* nothing to remove */ } };
+
+// The project as shared in links (the drawing only) and as stored or downloaded (plus the brush in hand).
 function projectJSON(){ return JSON.stringify(serializeDoc(S)); }
+const brushState = () => ({ tool: S.tool, color: S.color, size: S.size, sym: { mode: SYM.mode, n: SYM.n, cx: SYM.cx, cy: SYM.cy, guides: SYM.guides } });
+const projectDoc = () => serializeDoc(S, brushState());
 // Everything that comes from outside (a file, a share link, browser storage) is validated and brought up to the
 // current format by cleanProject() before it touches the editor.
 function loadProject(obj){
   const doc = cleanProject(obj);
   for (const k of ['w', 'h', 'bg', 'name', 'desc', 'abxChain', 'amp', 'fps', 'frames', 'seed', 'anim', 'cur', 'layers', 'active']) S[k] = doc[k];
+  if (doc.brush && !viewing) applyBrush(doc.brush);
   syncControls(true); resetHistory();
+}
+function applyBrush(b){
+  if (b.color) setColor(b.color);
+  if (b.size){ S.size = b.size; $('size').value = b.size; $('sizeOut').value = b.size; }
+  if (b.sym){ SYM.mode = SYM_MODES.includes(b.sym.mode) ? b.sym.mode : 'off'; if (SYM.mode !== 'off') SYM.last = SYM.mode; SYM.n = symSegments(b.sym.n); SYM.cx = b.sym.cx; SYM.cy = b.sym.cy; if (SYM.cx == null || SYM.cy == null) SYM.cx = SYM.cy = null; SYM.guides = b.sym.guides !== false; renderSym(); }
+  if (b.tool && document.querySelector('.tool[data-tool="' + b.tool + '"]')) setTool(b.tool);
 }
 function syncControls(resized = true){
   syncAmpSlider(); $('fps').value = S.fps; $('fpsOut').value = S.fps;
@@ -2665,34 +2857,190 @@ function syncControls(resized = true){
   if (S.anim && S.playing && !viewing){ S.playing = false; $('play').textContent = 'Play'; $('play').setAttribute('aria-pressed', 'false'); }
   $('tokName').value = S.name === 'untitled' ? '' : S.name; $('tokDesc').value = S.desc;
   $('abxChain').value = S.abxChain;
-  const d = S.w + ',' + S.h; if ([...$('dims').options].some(o => o.value === d)) $('dims').value = d;
+  syncDims();
   renderLayers(); touch(); if (resized) fitCanvas(); updateStat();
 }
-function freshProject(){
-  S.layers = [newLayer('Layer 1')]; S.active = 0; S.name = 'untitled'; S.desc = ''; S.anim = false; S.cur = 0; S.seed = newSeed();
-  syncControls(); resetHistory(); autosave();
+function syncDims(){
+  const sel = $('dims'), d = S.w + ',' + S.h; let o = [...sel.options].find(x => x.value === d);
+  if (!o){ o = [...sel.options].find(x => x.dataset.custom) || sel.appendChild(Object.assign(document.createElement('option'), {})); o.dataset.custom = '1'; o.value = d; o.textContent = S.w + ' × ' + S.h; }
+  sel.value = d;
 }
-// Autosave to this browser so a refresh doesn't lose work (per-viewer convenience only).
-let autoT = null;
-function autosave(){ refreshShareCache(); if (viewing) return; clearTimeout(autoT); autoT = setTimeout(() => { try { localStorage.setItem('chainpainter:project', projectJSON()); } catch {} }, 400); }
-function restore(){
-  try { const raw = localStorage.getItem('chainpainter:project') || localStorage.getItem('wiggle-paint:project'); if (raw){ loadProject(JSON.parse(raw)); autosave(); return true; } } catch {}
+
+// ----- saving -----
+function setSaveState(state, t, err){
+  saveInfo = { state, t: t || saveInfo.t, err };
+  const el = $('saveState'); if (!el) return;
+  el.dataset.state = state;
+  el.textContent = state === 'saving' ? 'Saving…' : state === 'saved' ? 'Saved' : state === 'draft' ? 'Saved (backup only)' : 'Not saved';
+  el.title = state === 'saved' ? 'Saved in this browser' + (saveInfo.t ? ' at ' + new Date(saveInfo.t).toLocaleTimeString() : '') + '. Projects are kept on this device only: download a project file for a copy you control.'
+    : state === 'saving' ? 'Saving to this browser…'
+    : state === 'draft' ? 'The project list could not be written (' + ((err && err.message) || 'storage problem') + '), so only a backup of this drawing is kept. Download a project file to be safe.'
+    : 'This browser refused to store the drawing (' + ((err && err.message) || 'storage problem') + '). Download a project file now so nothing is lost.';
+  if ((state === 'draft' || state === 'error') && !warnedSave){
+    warnedSave = true;
+    toast(err && err.kind === 'quota' ? 'Browser storage is full. Download the project file, or delete old projects' : state === 'error' ? 'This browser is not saving the drawing. Download the project file to keep it' : 'Only a backup copy is being saved. Download the project file to be safe');
+  }
+  if (state === 'saved') warnedSave = false;
+}
+function autosave(){
+  refreshShareCache(); if (viewing || !projectId) return;
+  setSaveState('saving'); clearTimeout(autoT); autoT = setTimeout(saveNow, 500);   // debounced: one write after a burst of changes
+}
+async function saveNow(){
+  clearTimeout(autoT); autoT = null; if (viewing || !projectId) return;
+  const doc = projectDoc(), t = Date.now(), mine = ++saveSeq, id = projectId;
+  let draft = lsSet(LS_DRAFT, JSON.stringify({ id, t, doc })); if (!draft) lsDel(LS_DRAFT);
+  lsSet(LS_CURRENT, id);
+  try { await store.save(id, doc, t); if (mine === saveSeq) setSaveState('saved', t); }
+  catch (err) { if (mine === saveSeq) setSaveState(draft ? 'draft' : 'error', t, err); }
+}
+// Leaving the page or hiding the tab: write whatever is pending right away.
+const flushSave = () => { if (autoT) saveNow(); };
+document.addEventListener('visibilitychange', () => { if (document.hidden) flushSave(); });
+window.addEventListener('pagehide', flushSave);
+
+// ----- opening -----
+const newProjectId = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const isBlank = () => !totalStrokes() && S.name === 'untitled';
+// Before another project takes over the editor: save this one, or drop it if nothing was ever drawn in it.
+async function leaveProject(){
+  const id = projectId; if (!id || viewing) return;
+  if (isBlank()){ clearTimeout(autoT); autoT = null; saveSeq++; try { await store.remove(id); } catch { /* it was never stored */ } }
+  else await saveNow();
+}
+// Makes `obj` the open project under a new id. The previous project stays in the list.
+function openAsNew(obj){ loadProject(obj); projectId = newProjectId(); autosave(); }
+async function freshProject(){
+  await leaveProject();
+  S.layers = [newLayer('Layer 1')]; S.active = 0; S.name = 'untitled'; S.desc = ''; S.anim = false; S.cur = 0; S.seed = newSeed();
+  projectId = newProjectId(); lsSet(LS_CURRENT, projectId); lsDel(LS_DRAFT);
+  syncControls(); resetHistory(); refreshShareCache(); setSaveState('saved', Date.now());
+}
+async function openStored(id){
+  try {
+    const got = await store.load(id);
+    await leaveProject();
+    loadProject(got.doc); projectId = id; lsSet(LS_CURRENT, id); lsDel(LS_DRAFT); refreshShareCache(); setSaveState('saved', got.updated);
+    toast('Opened ' + S.name); return true;
+  } catch (err) { toast(err.message || 'Could not open that project'); return false; }
+}
+// At start: reopen the project that was open, preferring the crash-safe draft when it is newer than what was stored.
+async function restore(){
+  let draft = null; try { draft = JSON.parse(lsGet(LS_DRAFT) || 'null'); } catch { /* damaged draft: ignore it */ }
+  if (draft && (typeof draft !== 'object' || typeof draft.id !== 'string')) draft = null;
+  const id = (draft && draft.id) || lsGet(LS_CURRENT);
+  let stored = null, listed = null;
+  if (id){ try { stored = await store.load(id); } catch { /* missing or damaged: fall through to the draft or the list */ } }
+  const pick = pickNewest(stored, draft && draft.id === id ? draft : null);
+  if (pick){
+    try {
+      loadProject(pick.doc); projectId = id; lsSet(LS_CURRENT, id);
+      if (pick.from === 'draft'){ autosave(); if (pick.recovered) toast('Recovered your latest changes'); } else setSaveState('saved', stored.updated);
+      return true;
+    } catch { /* the newest copy is unreadable: try the others */ }
+  }
+  // Drawings saved by earlier versions of the app (one drawing in localStorage) become the first project.
+  for (const key of LS_LEGACY){
+    const raw = lsGet(key); if (!raw) continue;
+    try { openAsNew(JSON.parse(raw)); await saveNow(); if (saveInfo.state === 'saved') LS_LEGACY.forEach(lsDel); return true; } catch { /* not a project */ }
+  }
+  try { listed = (await store.list()).filter(p => !p.broken); } catch { listed = []; }
+  for (const p of listed){ try { const got = await store.load(p.id); loadProject(got.doc); projectId = p.id; lsSet(LS_CURRENT, p.id); setSaveState('saved', got.updated); return true; } catch { /* try the next one */ } }
   return false;
 }
-$('newProj').addEventListener('click', async () => { if (!totalStrokes() || await ask('Start a new project? Unsaved work is lost.')) freshProject(); });
+
+// ----- project buttons -----
+$('newProj').addEventListener('click', async () => { const had = !isBlank(); await freshProject(); toast(had ? 'New project. The previous one is in Projects' : 'New project'); });
+const fileName = n => ((n || 'untitled').replace(/[^\w\- ]+/g, '').trim().slice(0, 40) || 'untitled') + '.chainpainter.json';
 $('saveProj').addEventListener('click', async () => {
-  let name = await askText('Project name', S.name); if (name === null) return;
+  let name = await askText('Download this project as a file. Name:', S.name); if (name === null) return;
   S.name = (name.trim() || 'untitled').replace(/[^\w\- ]+/g, '').slice(0, 40) || 'untitled';
-  $('tokName').value = S.name === 'untitled' ? '' : S.name;
-  await saveFile(S.name + '.chainpainter.json', projectJSON(), 'Project saved');
+  $('tokName').value = S.name === 'untitled' ? '' : S.name; autosave();
+  await saveFile(fileName(S.name), JSON.stringify(projectDoc()), 'Project file saved');
 });
 $('openProj').addEventListener('click', () => $('fileIn').click());
 $('fileIn').addEventListener('change', e => {
   const f = e.target.files[0]; if (!f) return;
+  if (f.size > 20e6){ toast('That file is too large to be a ChainPainter project'); e.target.value = ''; return; }
   const rd = new FileReader();
-  rd.onload = () => { try { loadProject(JSON.parse(rd.result)); autosave(); toast('Opened ' + S.name); } catch (err) { toast(err.message || 'Could not open that file'); } };
+  rd.onload = async () => {
+    let obj; try { obj = JSON.parse(rd.result); cleanProject(obj); } catch (err) { toast(err && /ChainPainter/.test(err.message) ? err.message : 'That file is not a ChainPainter project'); return; }
+    const had = !isBlank(); await leaveProject(); openAsNew(obj);
+    toast('Imported ' + S.name + ' as a new project' + (had ? '. Your previous one is in Projects' : ''));
+  };
+  rd.onerror = () => toast('Could not read that file');
   rd.readAsText(f); e.target.value = '';
 });
+$('copyProj').addEventListener('click', async () => {
+  const name = await askText('Save a copy of this drawing as it is now. Name:', (S.name === 'untitled' ? 'untitled' : S.name) + ' copy'); if (name === null) return;
+  const doc = projectDoc(); doc.name = (name.trim() || 'untitled').replace(/[^\w\- ]+/g, '').slice(0, 40) || 'untitled';
+  try { await store.save(newProjectId(), doc); toast('Saved a copy as "' + doc.name + '". Find it in Projects'); } catch (err) { toast(err.kind === 'quota' ? 'Browser storage is full. Delete old projects or download a file instead' : 'Could not save a copy in this browser'); }
+});
+
+// ----- the project list -----
+const fmtWhen = t => t ? ago(t) : 'unknown date';
+function projectThumb(id, img){
+  store.load(id).then(({ doc }) => {
+    const d = { ...doc, frames: Math.min(doc.frames, 3) };   // a light preview: at most three wobble frames
+    if (d.cur >= d.frames) d.cur = 0;
+    const svg = buildSVG(d, (st, L) => framePaths(st, st.j, layerAmp(L, d), d.seed, d.frames));
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  }).catch(() => { img.replaceWith(Object.assign(document.createElement('span'), { className: 'pthumb broken', textContent: '?' })); });
+}
+async function showProjects(){
+  await (autoT ? saveNow() : null);
+  openSheet('Projects', async (body, close) => {
+    const render = async () => {
+      body.textContent = '';
+      let list; try { list = await store.list(); } catch (err) {
+        body.appendChild(Object.assign(document.createElement('p'), { className: 'empty', textContent: 'This browser is not letting ChainPainter store projects (' + err.message + '). Private windows often do this. Your current drawing is still backed up while this tab is open: use Download to keep it.' }));
+        return;
+      }
+      const note = document.createElement('p'); note.className = 'pop-hint';
+      note.textContent = 'Projects live in this browser on this device. Clearing site data removes them, so download a file for anything you want to keep.';
+      body.appendChild(note);
+      if (!list.length){ body.appendChild(Object.assign(document.createElement('p'), { className: 'empty', textContent: 'No saved projects yet. Draw something and it is saved here automatically.' })); return; }
+      const ul = document.createElement('ul'); ul.className = 'plist';
+      const io = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting){ io.unobserve(en.target); projectThumb(en.target.dataset.id, en.target); } }), { root: body }) : null;
+      for (const p of list){
+        const li = document.createElement('li'); li.className = 'pitem'; if (p.id === projectId) li.classList.add('cur');
+        const btn = (label, title, fn, cls) => { const b = document.createElement('button'); b.className = 'small' + (cls ? ' ' + cls : ''); b.textContent = label; b.title = title; b.addEventListener('click', fn); return b; };
+        const info = document.createElement('div'); info.className = 'pinfo';
+        const nm = document.createElement('b'); nm.textContent = p.name; info.appendChild(nm);
+        const meta = document.createElement('span'); meta.className = 'pmeta';
+        meta.textContent = p.broken ? (p.broken === 'newer' ? 'Saved by a newer ChainPainter: reload the page to open it' : 'Damaged: cannot be opened') : fmtWhen(p.updated) + ' · ' + p.strokes + (p.strokes === 1 ? ' stroke' : ' strokes') + ' · ' + p.w + ' × ' + p.h + (p.id === projectId ? ' · open now' : '');
+        info.appendChild(meta);
+        const acts = document.createElement('div'); acts.className = 'pacts';
+        if (!p.broken){
+          const img = document.createElement('img'); img.className = 'pthumb'; img.alt = ''; img.dataset.id = p.id; img.decoding = 'async'; li.appendChild(img);
+          if (io) io.observe(img); else projectThumb(p.id, img);
+          if (p.id !== projectId) acts.appendChild(btn('Open', 'Open this project', async () => { if (await openStored(p.id)) close(); }, 'ok'));
+          acts.appendChild(btn('Rename', 'Rename this project', async () => {
+            const n = await askText('Project name', p.name); if (n === null) return;
+            const name = (n.trim() || 'untitled').replace(/[^\w\- ]+/g, '').slice(0, 40) || 'untitled';
+            if (p.id === projectId){ S.name = name; $('tokName').value = name === 'untitled' ? '' : name; updateStat(); await saveNow(); } else { try { await store.rename(p.id, name); } catch (err) { toast(err.message); } }
+            render();
+          }));
+          acts.appendChild(btn('Duplicate', 'Make a copy of this project', async () => { try { if (p.id === projectId) await saveNow(); await store.duplicate(p.id); } catch (err) { toast(err.kind === 'quota' ? 'Browser storage is full' : err.message); } render(); }));
+        } else li.appendChild(Object.assign(document.createElement('span'), { className: 'pthumb broken', textContent: '!' }));
+        acts.appendChild(btn('Download', 'Download this project as a file', async () => {
+          try { const raw = p.id === projectId ? projectDoc() : await store.raw(p.id); await saveFile(fileName(p.name), JSON.stringify(raw), 'Project file saved'); } catch (err) { toast(err.message || 'Could not read that project'); }
+        }));
+        acts.appendChild(btn('Delete', 'Delete this project from this browser', async () => {
+          if (!(await ask('Delete "' + p.name + '" from this browser? This cannot be undone.'))) return;
+          try { await store.remove(p.id); } catch (err) { toast(err.message); return; }
+          if (p.id === projectId){ projectId = null; lsDel(LS_DRAFT); lsDel(LS_CURRENT); clearTimeout(autoT); autoT = null; saveSeq++; await freshProject(); }
+          toast('Deleted ' + p.name); render();
+        }, 'danger'));
+        info.appendChild(acts); li.appendChild(info); ul.appendChild(li);
+      }
+      body.appendChild(ul);
+      if (navigator.storage && navigator.storage.estimate){ try { const e = await navigator.storage.estimate(); if (e.quota){ const used = list.reduce((n, p) => n + (p.bytes || 0), 0); body.appendChild(Object.assign(document.createElement('p'), { className: 'pop-hint', textContent: list.length + (list.length === 1 ? ' project' : ' projects') + ', about ' + fmtKB(used) + '. This browser allows roughly ' + Math.round(e.quota / 1048576) + ' MB for this site.' })); } } catch { /* estimate is optional */ } }
+    };
+    await render();
+  });
+}
+$('projList').addEventListener('click', showProjects);
 // ---------- SVG export ----------
 // The exporter is lib/svg.js; here it is fed the cached path data, so writing the SVG is mostly string joining.
 function toSVG(){ return buildSVG(S, dOf); }
@@ -2883,14 +3231,13 @@ async function shareNative(){
 if (navigator.share){ document.querySelectorAll('.native').forEach(b => { b.hidden = false; b.addEventListener('click', shareNative); }); }
 $('vdownload').addEventListener('click', () => $('download').click());
 $('vplay').addEventListener('click', () => { $('play').click(); $('vplay').textContent = $('play').textContent; });
-$('remix').addEventListener('click', async () => {
-  let saved = null; try { saved = JSON.parse(localStorage.getItem('chainpainter:project')); } catch {}
-  const hasWork = saved && Array.isArray(saved.layers) && saved.layers.some(L => L.strokes && L.strokes.length);
-  if (hasWork && !(await ask('Open this drawing in the editor? It replaces the drawing saved in this browser.'))) return;
+// Remix: the shared drawing becomes a new project of yours. Whatever you had saved stays in Projects, untouched.
+$('remix').addEventListener('click', () => {
   viewing = false; document.body.classList.remove('view');
   history.replaceState(null, '', location.href.split('#')[0]);
   document.title = 'ChainPainter'; $('tagline').textContent = TAGLINE;
-  autosave(); fitCanvas(); toast('Remixing — this is your drawing now');
+  projectId = newProjectId(); resetHistory(); autosave(); fitCanvas(); renderSel();
+  toast('Remixing as a new project. Your own drawings are in Projects');
 });
 function enterView(obj){
   viewing = true; document.body.classList.add('view');
@@ -2953,7 +3300,8 @@ window.__cp = { S, hist, get frame(){ return dispFrame(); }, draw, toSVG, undo: 
     try { shared = await projectFromHash(); } catch {}
     if (!shared) toast('Could not open that link');
   }
-  if (shared) enterView(shared); else if (!restore()) freshProject();
+  if (shared) enterView(shared); else if (!(await restore())) await freshProject();
+  window.__cpReady = true;
   requestAnimationFrame(loop);
 })();
 })();

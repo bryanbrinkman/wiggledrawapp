@@ -2,7 +2,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { openApp, closeBrowser, stroke, svgOf, strokeCount, browser, APP_URL } from '../helpers.mjs';
+import { openApp, closeBrowser, stroke, svgOf, strokeCount, browser, offline, APP_URL } from '../helpers.mjs';
 
 after(closeBrowser);
 const open = async (page, sec) => { if (await page.$eval(`[data-sec=${sec}]`, h => h.classList.contains('collapsed'))) await page.click(`[data-sec=${sec}] .sec-t`); };
@@ -35,7 +35,7 @@ test('a share link opens read-only, plays the same drawing, and Remix makes it e
     await stroke(page, [[100, 100], [300, 300]]); await stroke(page, [[300, 100], [100, 300]]);
     const svg = await svgOf(page), url = await page.evaluate(() => window.__cp.shareURL());
     assert.match(url, /#v=1\.[A-Za-z0-9_-]+$/);
-    const b = await browser(), ctx = await b.newContext({ viewport: { width: 1200, height: 900 } }), view = await ctx.newPage();
+    const b = await browser(), ctx = await b.newContext({ viewport: { width: 1200, height: 900 } }); await offline(ctx); const view = await ctx.newPage();
     const errors = []; view.on('pageerror', e => errors.push(e.message));
     await view.goto(url); await view.waitForTimeout(500);
     assert.equal(await view.evaluate(() => document.body.classList.contains('view')), true, 'viewer mode');

@@ -46,6 +46,7 @@ if (location.protocol === 'https:' && !/^(localhost|127\.0\.0\.1)$/.test(locatio
 <div class="status" id="status" aria-live="polite">
   <span class="budget" id="budget" data-tier="0"><i><b></b></i><span id="budgetOut">0 KB</span></span>
   <span class="stat" id="stat">0 strokes</span>
+  <span class="savestate" id="saveState" data-state="saved" aria-live="off">Saved</span>
   <span class="spacer"></span>
   <button class="small" id="fit" title="Simplify strokes (then reduce frames) until the SVG is back under 48 KB">Fit to 48 KB</button>
 </div>
@@ -167,17 +168,22 @@ if (location.protocol === 'https:' && !/^(localhost|127\.0\.0\.1)$/.test(locatio
   </select></label>
 </div>
 
-<h2 class="sec collapsed" data-sec="project"><button class="sec-t" aria-expanded="false">Project <span class="dim">title · new · open · save</span></button></h2>
+<h2 class="sec collapsed" data-sec="project"><button class="sec-t" aria-expanded="false">Project <span class="dim">title · projects · files</span></button></h2>
 <div class="export">
   <div class="row">
     <label class="field" title="Name of this drawing: used for downloads, the share link and the minted artwork">Title <input type="text" id="tokName" maxlength="80" placeholder="untitled"></label>
   </div>
   <div class="row">
-    <button id="newProj" title="Start a blank drawing">New</button>
-    <button id="openProj" title="Open a saved .chainpainter.json file">Open…</button>
-    <button id="saveProj" title="Save the project as a file (Ctrl/⌘ S)">Save…</button>
-    <input type="file" id="fileIn" accept=".json,application/json">
+    <button id="newProj" title="Start a blank drawing. The current one stays in Projects">New</button>
+    <button id="projList" title="Your drawings saved in this browser: open, rename, duplicate, download or delete">Projects…</button>
+    <button id="copyProj" title="Save a named copy of the drawing as it is now">Save a copy…</button>
   </div>
+  <div class="row">
+    <button id="saveProj" title="Download the project as a .chainpainter.json file (Ctrl/⌘ S)">Download file…</button>
+    <button id="openProj" title="Import a .chainpainter.json file as a new project">Import file…</button>
+    <input type="file" id="fileIn" accept=".json,application/json" aria-label="Project file to import">
+  </div>
+  <p class="hint">Saved automatically in this browser. Download a file for a copy you control.</p>
 </div>
 
 <h2 class="sec collapsed" data-sec="export"><button class="sec-t" aria-expanded="false">Export &amp; share <span class="dim">SVG · PNG · GIF · link</span></button></h2>
@@ -216,6 +222,10 @@ if (location.protocol === 'https:' && !/^(localhost|127\.0\.0\.1)$/.test(locatio
   <div class="row qr"><span class="k">X Money</span><span class="v">scan in the X app</span></div>
   <img src="tip-qr.png" alt="X Money QR code for Brinkman" width="180" height="180" loading="lazy">
   <div class="btns"><button id="tipClose">Close</button></div>
+</div></div>
+<div class="veil sheetveil" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle"><div class="dlg wide sheet">
+  <div class="pop-h"><b id="sheetTitle"></b><button class="small" id="sheetClose" aria-label="Close">×</button></div>
+  <div class="sheet-body" id="sheetBody"></div>
 </div></div>
 <div class="veil" id="veil" role="dialog" aria-modal="true" aria-labelledby="dlgMsg"><div class="dlg">
   <p id="dlgMsg"></p><input id="dlgIn" type="text" maxlength="40">

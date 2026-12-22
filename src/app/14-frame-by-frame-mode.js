@@ -48,10 +48,19 @@ $('frDup').addEventListener('click', () => addFrame(true));
 $('frDel').addEventListener('click', deleteFrame);
 $('allFrames').addEventListener('click', () => { allFrames = !allFrames; renderFrames(); toast(allFrames ? 'New strokes show on every frame' : 'New strokes belong to the current frame'); });
 $('onion').addEventListener('click', () => { onionOn = !onionOn; renderFrames(); draw(); });
+// Changing the canvas size keeps the drawing: it is scaled to fit the new canvas and centred. One undo step.
 $('dims').addEventListener('change', async e => {
   const [w, h] = e.target.value.split(',').map(Number);
-  if (totalStrokes() && !(await ask('Changing size clears all layers. Continue?'))) { e.target.value = S.w + ',' + S.h; return; }
-  S.w = w; S.h = h; S.layers.forEach(L => { L.strokes = []; }); invalidate(); fitCanvas();
+  if (!(w >= 16 && h >= 16) || (w === S.w && h === S.h)){ syncDims(); return; }
+  if (totalStrokes()){
+    if (!(await ask('Resize the canvas to ' + w + ' × ' + h + '? The drawing is scaled to fit. Undo brings it back.'))){ syncDims(); return; }
+    const k = Math.min(w / S.w, h / S.h), T = mMul(mTranslate((w - S.w * k) / 2, (h - S.h * k) / 2), mScale(k, k, 0, 0));
+    const before = S.layers.map(L => L.strokes), ow = S.w, oh = S.h;
+    S.layers.forEach(L => { L.strokes = L.strokes.map(st => transformStroke(st, T)); }); S.w = w; S.h = h; touch();
+    if (budgetBytes() > LIMIT()){ S.layers.forEach((L, i) => { L.strokes = before[i]; }); S.w = ow; S.h = oh; touch(); syncDims(); flashCanvas(); toast('At that size the drawing would go over 96 KB. ' + FULL_HINT); return; }
+  } else { S.w = w; S.h = h; }
+  SYM.cx = SYM.cy = null; SEL.set = new Set();
+  syncDims(); invalidate(); fitCanvas(); renderSel();
 });
 $('undo').addEventListener('click', undoDoc);
 $('redo').addEventListener('click', redoDoc);
@@ -61,7 +70,7 @@ window.addEventListener('keydown', e => {
   if (e.key.toLowerCase() === 'f' && !e.metaKey && !e.ctrlKey && !e.altKey && !(e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range')){ e.preventDefault(); toggleFullscreen(); return; }
   if (viewing) return;
   if (e.target && (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.target.type !== 'range' || e.target.isContentEditable)) return;   // typing: every key belongs to the field
-  if (document.querySelector('#veil.open')) return;
+  if (document.querySelector('.veil.open')) return;
   if (selectKey(e)){ e.preventDefault(); return; }
   if (S.tool === 'move' && /^Arrow(Up|Down|Left|Right)$/.test(e.key)){
     e.preventDefault(); const n = e.shiftKey ? 10 : 1;

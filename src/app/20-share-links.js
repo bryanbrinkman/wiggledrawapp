@@ -43,14 +43,13 @@ async function shareNative(){
 if (navigator.share){ document.querySelectorAll('.native').forEach(b => { b.hidden = false; b.addEventListener('click', shareNative); }); }
 $('vdownload').addEventListener('click', () => $('download').click());
 $('vplay').addEventListener('click', () => { $('play').click(); $('vplay').textContent = $('play').textContent; });
-$('remix').addEventListener('click', async () => {
-  let saved = null; try { saved = JSON.parse(localStorage.getItem('chainpainter:project')); } catch {}
-  const hasWork = saved && Array.isArray(saved.layers) && saved.layers.some(L => L.strokes && L.strokes.length);
-  if (hasWork && !(await ask('Open this drawing in the editor? It replaces the drawing saved in this browser.'))) return;
+// Remix: the shared drawing becomes a new project of yours. Whatever you had saved stays in Projects, untouched.
+$('remix').addEventListener('click', () => {
   viewing = false; document.body.classList.remove('view');
   history.replaceState(null, '', location.href.split('#')[0]);
   document.title = 'ChainPainter'; $('tagline').textContent = TAGLINE;
-  autosave(); fitCanvas(); toast('Remixing — this is your drawing now');
+  projectId = newProjectId(); resetHistory(); autosave(); fitCanvas(); renderSel();
+  toast('Remixing as a new project. Your own drawings are in Projects');
 });
 function enterView(obj){
   viewing = true; document.body.classList.add('view');

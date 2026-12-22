@@ -12,6 +12,29 @@ function dialog(msg, withInput, def){
   });
 }
 const ask = msg => dialog(msg, false);
+// A larger panel for lists and previews (projects, export preview, shortcuts). build(body, close) fills it.
+// Escape or a click outside closes it, and focus goes back to whatever opened it.
+let sheetClose = null;
+function openSheet(title, build, { wide = false } = {}){
+  if (sheetClose) sheetClose();
+  const v = $('sheet'), body = $('sheetBody'), opener = document.activeElement;
+  $('sheetTitle').textContent = title; body.textContent = ''; v.firstElementChild.classList.toggle('xwide', wide); v.classList.add('open');
+  const close = () => { if (sheetClose !== close) return; sheetClose = null; v.classList.remove('open'); body.textContent = ''; window.removeEventListener('keydown', key, true); if (opener && opener.focus) opener.focus({ preventScroll: true }); };
+  const key = e => {
+    if ($('veil').classList.contains('open')) return;   // a question on top of the sheet gets the keys first
+    if (e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); close(); return; }
+    if (e.key === 'Tab'){   // keep focus inside the panel
+      const f = [...v.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter(x => !x.disabled && x.offsetParent !== null);
+      if (!f.length) return; const first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first){ e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last){ e.preventDefault(); first.focus(); }
+    }
+  };
+  sheetClose = close; window.addEventListener('keydown', key, true);
+  $('sheetClose').onclick = close; v.onclick = e => { if (e.target === v) close(); };
+  setTimeout(() => $('sheetClose').focus({ preventScroll: true }), 0);
+  Promise.resolve(build(body, close)).catch(err => { body.textContent = (err && err.message) || 'Something went wrong'; });
+  return close;
+}
 // Clipboard writes must happen inside the user's tap on WebKit (Safari, and every browser on iPad/iPhone).
 // Order of attempts: a string is written synchronously; a pending value goes through ClipboardItem with a
 // promise, which WebKit accepts; otherwise await it and try writeText; if all fail, show a dialog whose

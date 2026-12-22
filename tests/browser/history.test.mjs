@@ -39,7 +39,7 @@ test('every kind of change is one undo step and redo replays it exactly', async 
     add('delete frame', () => page.click('#frDel'));
     add('clear layer', async () => { await page.click('#clear'); await ok(page); });
     add('delete layer', async () => { await page.click('#delLayer'); if (await page.$eval('#veil', v => v.classList.contains('open'))) await ok(page); });
-    add('canvas size (clears, with confirmation)', async () => { await page.selectOption('#dims', '640,480'); await ok(page); });
+    add('canvas size (scales the drawing, with confirmation)', async () => { await page.selectOption('#dims', '640,480'); await ok(page); });
 
     const seen = [await state(page)];
     for (const [label, fn] of steps){

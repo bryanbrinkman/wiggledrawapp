@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { symMatrices, symGuides, symPlan, SYM_MODES } from '../../src/lib/symmetry.js';
-import { mApply, mMul, mInv, mIsIsometry, mIsIdentity, mEqual, mDet, mRotate, mReflect, mTranslate, mScale, mConj, svgTransform, transformStroke, expandSym, copiesOf, strokeBBox, hitStroke, strokeTouchesPoly, mRound, M_ID } from '../../src/lib/geom.js';
+import { mApply, mMul, mInv, mIsIsometry, mIsIdentity, mDet, mRotate, mReflect, mTranslate, mScale, mConj, svgTransform, transformStroke, expandSym, copiesOf, strokeBBox, hitStroke, strokeTouchesPoly, mRound, M_ID } from '../../src/lib/geom.js';
 import { buildSVG, symRuns } from '../../src/lib/svg.js';
 import { framePaths } from '../../src/lib/path.js';
 import { cleanProject, layerAmp } from '../../src/lib/doc.js';

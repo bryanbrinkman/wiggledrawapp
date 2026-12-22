@@ -23,6 +23,7 @@ export async function closeBrowser(){ if (browserP){ (await browserP).close(); b
 export async function openApp(opts = {}){
   const b = await browser();
   const ctx = await b.newContext({ viewport: opts.viewport || { width: 1440, height: 1000 }, ...(opts.context || {}) });
+  await offline(ctx);
   if (opts.init) await ctx.addInitScript(opts.init.fn, opts.init.arg);
   const page = await ctx.newPage();
   page.errors = [];
@@ -30,7 +31,9 @@ export async function openApp(opts = {}){
   page.on('console', m => { if (m.type() === 'error' && !/ERR_|fonts\.g|Failed to load resource|net::/.test(m.text())) page.errors.push(m.text()); });
   await page.goto(APP_URL + (opts.hash || ''));
   await page.evaluate(storage => { localStorage.clear(); localStorage.setItem('chainpainter:intro', '1'); for (const [k, v] of Object.entries(storage)) localStorage.setItem(k, v); }, opts.storage || {});
-  await page.reload(); await page.waitForTimeout(opts.settle ?? 350);
+  await page.evaluate(() => new Promise(res => { try { const rq = indexedDB.deleteDatabase('chainpainter'); rq.onsuccess = rq.onerror = rq.onblocked = () => res(); } catch { res(); } }));
+  if (opts.seed) await page.evaluate(opts.seed.fn, opts.seed.arg);   // e.g. put records into storage before the app starts
+  await page.reload(); await page.waitForFunction(() => window.__cpReady === true, null, { timeout: 15000 }); await page.waitForTimeout(opts.settle ?? 250);
   page.closeAll = () => ctx.close();
   return page;
 }
@@ -67,3 +70,9 @@ export const strokeCount = page => page.evaluate(() => window.ChainPainter.strok
 // Sets a range or colour input the way a person would: live "input" events, then "change" on release.
 export const setInput = (page, sel, value) => page.evaluate(([sel, value]) => { const i = document.querySelector(sel); i.value = value; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); }, [sel, value]);
 export const FREEZE = { fn: () => { window.__cpFreeze = true; } };
+
+// Waits until the editor reports that the drawing is stored.
+export const saved = page => page.waitForFunction(() => document.getElementById('saveState').dataset.state === 'saved', null, { timeout: 5000 });
+
+// Tests never need the network. Web fonts and RPC endpoints are refused at once, so a page load cannot hang on them.
+export const offline = ctx => ctx.route(u => !/^(file|data|blob|about):/.test(u.protocol), r => r.abort());
