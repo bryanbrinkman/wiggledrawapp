@@ -11,11 +11,12 @@ import { sanitizeSVG } from './sanitize.js';
 import { cleanProject, layerAmp } from '../../src/lib/doc.js';
 import { buildSVG } from '../../src/lib/svg.js';
 import { framePaths } from '../../src/lib/path.js';
+import { PAST_MINTS } from './seed.js';
 import { CHAINS, isAddress, isHash, readTokenURI, parseOnchainToken, mintsIn, TRANSFER_TOPIC, ZERO_TOPIC, topicOfAddress, readNextTokenId, readOwner, checksum } from './chain.js';
 
 export class ApiError extends Error { constructor(status, code, message){ super(message || code); this.status = status; this.code = code; } }
-const K = { arts: 'cp:arts', pending: 'cp:pending', meta: 'cp:meta', svg: id => 'cp:svg:' + id, thumb: id => 'cp:thumb:' + id, src: id => 'cp:src:' + id, sess: sid => 'cp:sess:' + sid };
-const SESSION_TTL = 4 * 86400, DONE_TTL = 3600, SCAN_SPAN = 2000, SOURCE_MAX = 700000, THUMB_MAX = 400000;
+const K = { arts: 'cp:arts', pending: 'cp:pending', meta: 'cp:meta', seeded: 'cp:seeded', svg: id => 'cp:svg:' + id, thumb: id => 'cp:thumb:' + id, src: id => 'cp:src:' + id, sess: sid => 'cp:sess:' + sid };
+const PAST_RETRY_MS = 3600000, SESSION_TTL = 4 * 86400, DONE_TTL = 3600, SCAN_SPAN = 2000, SOURCE_MAX = 700000, THUMB_MAX = 400000;
 export const ID_RE = /^(\d{1,10})-(0x[0-9a-f]{40})-(\d{1,30})$/, SID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex');
 const hexNum = h => Number(BigInt(h));
@@ -101,7 +102,7 @@ async function finalize(ctx, { chainId, contract, tokenId, wallet, tx, block, to
     return existing;
   }
   let mintedAt = 0;
-  if (block){ try { const b = await ctx.rpc(chainId)('eth_getBlockByNumber', [block, false]); if (b && b.timestamp) mintedAt = hexNum(b.timestamp); } catch { /* shown as unknown */ } }
+  if (block){ try { const b = await ctx.rpc(chainId)('eth_getBlockByNumber', [block, false], { deep: true }); if (b && b.timestamp) mintedAt = hexNum(b.timestamp); } catch { /* shown as unknown */ } }
   let ens = null; try { ens = await ctx.ens(wallet); } catch { /* address shown instead */ }
   const remixDoc = session && session.allowRemix ? sourceMatches(session.source, token.svg) : null;
   const rec = { id, chainId, contract, tokenId: String(tokenId), title: token.title, desc: token.desc, artist: wallet, ens, mintedAt, block: block ? hexNum(block) : null, tx: tx || null,
@@ -119,10 +120,11 @@ async function closeSession(ctx, session, id){
 
 // The transaction named by a session → { status: 'registered', rec } | { status: 'pending', reason }; throws ApiError(422) when it can never qualify.
 async function settle(ctx, session){
-  const rpc = ctx.rpc(session.chainId), receipt = await rpc('eth_getTransactionReceipt', [session.tx]);
+  const rpc = ctx.rpc(session.chainId), receipt = await rpc('eth_getTransactionReceipt', [session.tx], { deep: true });
   if (!receipt || !receipt.blockNumber) return { status: 'pending', reason: 'waiting for the transaction to be mined' };
   if (receipt.status !== '0x1') throw new ApiError(422, 'tx_failed', 'That transaction failed, so nothing was minted.');
-  if (String(receipt.to).toLowerCase() !== session.contract || String(receipt.from).toLowerCase() !== session.wallet) throw new ApiError(422, 'tx_mismatch', 'That transaction is not a mint by this wallet on this contract.');
+  // The proof is the event, not the envelope: this contract minted a token to this wallet in this transaction. A smart
+  // wallet's mint arrives from a bundler and is addressed to the ERC-4337 entry point, so `from` and `to` say nothing.
   const mints = mintsIn(receipt.logs, session.contract, session.wallet);
   if (!mints.length) throw new ApiError(422, 'no_mint', 'That transaction did not mint a token to this wallet.');
   const head = hexNum(await rpc('eth_blockNumber'));
@@ -192,7 +194,40 @@ export async function reconcile(ctx, { max = 5 } = {}){
       if (await scanForMint(ctx, session)) out.registered++;
     } catch { out.errors++; }
   }
+  try { out.imported = (await importPast(ctx, { max: 3 })).added.length; } catch { out.errors++; }
   await ctx.store.hset(K.meta, 'lastReconcile', String(ctx.now()));
+  return out;
+}
+
+// ---------- earlier mints: made before the gallery existed, so no session was opened for them ----------
+// Each entry of the list names a token and its mint transaction. It is listed only if that transaction succeeded and
+// minted that token on that contract, and the token's on-chain image passes the same checks as any new mint. Each
+// entry is settled once: listed, or refused for good. So an artwork a moderator removes stays removed.
+export async function importPast(ctx, { max = 3, entries, force = false } = {}){
+  const list = entries || ctx.seed || PAST_MINTS, done = await ctx.store.hgetall(K.seeded), out = { added: [], refused: [], waiting: [] };
+  for (const e of list){
+    if (out.added.length + out.refused.length + out.waiting.length >= max) break;
+    const chainId = Number(e && e.chainId), contract = e && isAddress(e.contract) ? e.contract.toLowerCase() : null, tokenId = e && /^\d{1,30}$/.test(String(e.tokenId)) ? String(e.tokenId) : null, tx = e && isHash(e.tx) ? e.tx.toLowerCase() : null;
+    if (!CHAINS[chainId] || !contract || tokenId === null || !tx) continue;
+    const id = `${chainId}-${contract}-${tokenId}`, state = done[id] || '';
+    if (state && !state.startsWith('wait:')) continue;                                       // settled
+    if (!force && state && ctx.now() - Number(state.slice(5)) < PAST_RETRY_MS) continue;     // could not be read lately: not on every visit
+    const mark = async state => { await ctx.store.hset(K.seeded, id, state); };
+    if (await getRecord(ctx, id)){ await mark('listed'); continue; }
+    try {
+      const rpc = ctx.rpc(chainId), receipt = await rpc('eth_getTransactionReceipt', [tx], { deep: true });
+      if (!receipt || !receipt.blockNumber){ await mark('wait:' + ctx.now()); out.waiting.push(id); continue; }
+      if (receipt.status !== '0x1') throw new ApiError(422, 'tx_failed', 'That transaction failed.');
+      const m = mintsIn(receipt.logs, contract, null).find(x => x.tokenId === tokenId);
+      if (!m) throw new ApiError(422, 'no_mint', 'That transaction did not mint this token.');
+      const token = await verifyToken(ctx, chainId, contract, tokenId);
+      const rec = await finalize(ctx, { chainId, contract, tokenId, wallet: m.to, tx, block: receipt.blockNumber, token, via: 'backfill', session: null });
+      await mark('listed'); out.added.push(rec.id);
+    } catch (err){
+      if (err instanceof ApiError && err.status === 422){ await mark('refused:' + err.code); out.refused.push({ id, reason: err.code }); }
+      else { await mark('wait:' + ctx.now()); out.waiting.push(id); }   // the chain could not be read just now: try again later
+    }
+  }
   return out;
 }
 
@@ -276,6 +311,7 @@ export async function admin(ctx, body){
   if (action === 'list') return list(ctx, b.query || {}, { admin: true });
   if (action === 'reconcile') return reconcile(ctx, { max: 25 });
   if (action === 'backfill') return backfill(ctx, b);
+  if (action === 'importPast') return importPast(ctx, { max: 20, force: true, entries: Array.isArray(b.entries) ? b.entries.slice(0, 50) : undefined });
   const rec = await getRecord(ctx, b.id); if (!rec) throw new ApiError(404, 'not_found', 'No such artwork.');
   if (action === 'remove'){ await ctx.store.hdel(K.arts, rec.id); for (const k of [K.svg, K.thumb, K.src]) await ctx.store.del(k(rec.id)); cache.delete(ctx.store); return { removed: rec.id }; }
   if (action === 'hide') rec.hidden = true; else if (action === 'unhide') rec.hidden = false; else if (action === 'feature') rec.featured = true; else if (action === 'unfeature') rec.featured = false;

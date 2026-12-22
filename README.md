@@ -69,8 +69,7 @@ The gallery lists artworks that were minted through this site, and nothing else.
 3. The moment the wallet returns a transaction hash, the editor reports it in a request that survives the tab closing.
 4. The server then reads the chain itself. It lists the piece only if all of this holds:
    - the transaction succeeded and has the required confirmations (2 by default);
-   - it was sent by the session's wallet to the session's contract;
-   - its receipt holds the mint event for the token, to that wallet;
+   - its receipt holds the mint event: the session's contract minting a token to the session's wallet. The sender and recipient of the transaction are not compared, because a smart wallet's mint arrives from a bundler and is addressed to the ERC-4337 entry point;
    - `tokenURI` and the image inside it are data URIs, so the piece is fully on-chain;
    - the image is in exactly the ChainPainter export format (a strict allowlist reader rebuilds it);
    - its SHA-256 equals the hash given when the session opened.
@@ -84,7 +83,11 @@ Pending, failed or reverted transactions are never listed. Neither are tokens on
 
 **What "verified" means, and does not.** The checks prove that the wallet minted that exact image on that contract, that it is fully on-chain, and that it matches a session opened from this site before the mint. They cannot prove cryptographically that the drawing was made here: someone could reproduce the export format and the API calls. The page wording says what was checked and no more.
 
-**Earlier mints.** There is no automatic backfill, because origin cannot be established for tokens minted before sessions existed. An admin can backfill one contract at a time; those records are marked `format-matched` instead of session-verified.
+**Earlier mints.** Artworks minted before the gallery existed never opened a session. They are brought in from a short list in `api/_lib/seed.js`, which names each one's chain, contract, token number and mint transaction. The list is not trusted. Before an entry is listed the server reads that transaction and requires it to have succeeded and to hold the mint event for that token, then reads the token's on-chain image and applies the same format check as a new mint. The artist is the wallet the token was minted to, and the date is the block's. Their page says the on-chain image matches the ChainPainter format, instead of naming a mint session, and they are never remixable, since nobody was asked. Each entry is settled once, listed or refused, so an artwork a moderator removes stays removed. The import runs with the daily reconcile and on the first visit after the datastore is connected.
+
+The list was made by reading every contract the two ABX factories created and running every token through the gallery's own verifier. As of 22 December 2026 that covered Ethereum, Arbitrum One, Sepolia and Base Sepolia in full: 197 contracts, 2 ChainPainter artworks. Base mainnet is not covered, because no free endpoint would serve its event history. To add an artwork there, or anywhere, add its line to the list, or post `{ "action": "importPast", "entries": [{ "chainId", "contract", "tokenId", "tx" }] }` to `/api/gallery/admin`. An admin can also backfill one whole contract with `{ "action": "backfill", "chainId", "contract" }`.
+
+Old transactions need an endpoint that keeps history. Many public ones prune it and answer "not found" for a transaction that exists, so a lookup asks each configured endpoint before believing that.
 
 **Moderation.** Open `/gallery?admin` and paste the admin token. Hide, feature, remove, drop a preview picture or drop remix permission. None of it touches the token or its ownership.
 

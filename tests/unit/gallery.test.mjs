@@ -12,7 +12,7 @@ const CONTRACT = addr(0xc0ffee), ALICE = addr(0xa11ce), BOB = addr(0xb0b), TOKEN
 const ORIGIN = 'https://www.chainpainter.app';
 function setup(envExtra = {}){
   const chain = mockChain(), store = memoryStore(); let t = 1_800_000_000_000;
-  const deps = { store, env: { GALLERY_ADMIN_TOKEN: TOKEN, CRON_SECRET: 'cron-secret', ...envExtra }, now: () => t, rpc: chain.rpc };
+  const deps = { store, env: { GALLERY_ADMIN_TOKEN: TOKEN, CRON_SECRET: 'cron-secret', ...envExtra }, now: () => t, rpc: chain.rpc, seed: [] };
   const call = async (method, op, { query = {}, body, headers = {}, ip = '1.2.3.4' } = {}) => {
     const out = await handle({ method, query: { op, ...query }, body, ip, headers: { host: 'www.chainpainter.app', ...(method === 'POST' ? { origin: ORIGIN, 'content-type': 'application/json' } : {}), ...headers } }, deps);
     return { status: out.status, headers: out.headers, raw: out.body, json: /json/.test(out.headers['content-type']) ? JSON.parse(out.body) : null };
@@ -59,9 +59,9 @@ test('registering is idempotent: repeats, races and second sessions never create
   const s = setup(), { r, sid, tx, svg } = await mintAndRegister(s);
   assert.equal(r.json.status, 'registered');
   const again = await s.call('POST', 'register', { body: { sid, txHash: tx } }); assert.equal(again.status, 200); assert.equal(again.json.item.id, r.json.item.id);
-  // somebody else opens a session for the same token and transaction: refused, they did not send it
+  // somebody else opens a session for the same token and transaction: refused, it was not minted to them
   const sid2 = (await s.session(svg, { wallet: BOB })).json.sid;
-  const other = await s.call('POST', 'register', { body: { sid: sid2, txHash: tx } }); assert.equal(other.status, 422); assert.equal(other.json.error, 'tx_mismatch');
+  const other = await s.call('POST', 'register', { body: { sid: sid2, txHash: tx } }); assert.equal(other.status, 422); assert.equal(other.json.error, 'no_mint');
   // the artist opens a second session for the same mint (two tabs): same record comes back
   const sid3 = (await s.session(svg)).json.sid;
   const [a, b] = await Promise.all([s.call('POST', 'register', { body: { sid: sid3, txHash: tx } }), s.call('POST', 'register', { body: { sid: sid3, txHash: tx } })]);
@@ -79,8 +79,6 @@ test('failed, foreign, unminted, mismatched and off-chain mints are refused and 
   attempt.n = 10;
   const cases = {
     tx_failed: await attempt({ status: '0x0' }),
-    tx_mismatch: await attempt({ to: addr(0xdead) }),
-    tx_mismatch2: await attempt({ from: BOB }),
     no_mint: await attempt({ noLog: true }),
     no_mint2: await attempt({ logTo: BOB }),                                   // minted to someone else
     image_mismatch: await attempt({ svg: exportOf(projectDoc(2)) }),           // a different drawing than the session declared
@@ -307,9 +305,82 @@ test('the Redis adapter sends the commands it should and reads the replies', asy
   await assert.rejects(upstashStore('https://db.example.upstash.io', 'tok', async () => ({ ok: false, status: 401 })).get('a'), /datastore http 401/);
   assert.equal(storeFromEnv({ KV_REST_API_URL: 'https://db.example.upstash.io', KV_REST_API_TOKEN: 't' }, fake).kind, 'upstash'); assert.equal(storeFromEnv({ UPSTASH_REDIS_REST_URL: 'http://plain', UPSTASH_REDIS_REST_TOKEN: 't' }), null);
   // the whole flow works on top of it
-  const chain = mockChain(), deps = { store: st, env: {}, now: () => 1e12, rpc: chain.rpc, ens: async () => null }, svg = exportOf(projectDoc(1));
+  const chain = mockChain(), deps = { store: st, env: {}, now: () => 1e12, rpc: chain.rpc, seed: [], ens: async () => null }, svg = exportOf(projectDoc(1));
   const post = (op, body) => handle({ method: 'POST', query: { op }, body, ip: '1.1.1.1', headers: { host: 'www.chainpainter.app', origin: ORIGIN, 'content-type': 'application/json' } }, deps);
   const sid = JSON.parse((await post('session', { chainId: 1, contract: CONTRACT, wallet: ALICE, svgHash: sha256(svg) })).body).sid, tx = chain.mint({ contract: CONTRACT, wallet: ALICE, tokenId: '0', svg }); chain.head += 5;
   assert.equal(JSON.parse((await post('register', { sid, txHash: tx })).body).status, 'registered');
   assert.throws(() => parseOnchainToken('data:application/json;base64,' + Buffer.from('[]').toString('base64')), /not an object/);
+});
+
+test('a smart-wallet mint registers: sent by a bundler to the ERC-4337 entry point, proven by the mint event', async () => {
+  const s = setup(), svg = exportOf(projectDoc(1)), ENTRY = '0x0000000071727de22e5e9d8baf0edac6f37da032', BUNDLER = addr(0x4337);
+  const sid = (await s.session(svg)).json.sid;
+  const tx = s.chain.mint({ contract: CONTRACT, wallet: ALICE, tokenId: '0', svg, to: ENTRY, from: BUNDLER }); s.chain.head += 5;
+  const r = await s.call('POST', 'register', { body: { sid, txHash: tx } });
+  assert.equal(r.status, 200, r.raw); assert.equal(r.json.status, 'registered'); assert.equal(r.json.item.artist.toLowerCase(), ALICE, 'credited to the wallet that received the token, not the bundler');
+  // the same relayed transaction cannot be claimed by a wallet the token was not minted to
+  const sid2 = (await s.session(svg, { wallet: BOB })).json.sid, other = await s.call('POST', 'register', { body: { sid: sid2, txHash: tx } });
+  assert.equal(other.status, 422); assert.equal(other.json.error, 'no_mint');
+});
+
+test('earlier mints: listed only when their transaction and on-chain image check out, once, and removal sticks', async () => {
+  const s = setup(), svg = exportOf(projectDoc(1)), C2 = addr(0xbeef), ENTRY = '0x0000000071727de22e5e9d8baf0edac6f37da032';
+  const good = s.chain.mint({ contract: CONTRACT, wallet: ALICE, tokenId: '0', svg, name: 'Old one' });
+  const relayed = s.chain.mint({ contract: C2, wallet: BOB, tokenId: '3', svg: exportOf(projectDoc(2)), name: 'Relayed', to: ENTRY, from: addr(0x4337) });
+  const failed = s.chain.mint({ contract: CONTRACT, wallet: ALICE, tokenId: '5', svg, status: '0x0' });
+  const foreign = s.chain.mint({ contract: CONTRACT, wallet: ALICE, tokenId: '6', svg, uri: tokenURI({ name: 'x', image: svgImage('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9" width="9" height="9"><text>hi</text></svg>') }) });
+  const offchain = s.chain.mint({ contract: CONTRACT, wallet: ALICE, tokenId: '7', svg, uri: 'ipfs://bafy/7.json' });
+  s.chain.head += 5;
+  s.deps.seed = [
+    { chainId: 1, contract: CONTRACT, tokenId: '0', tx: good },
+    { chainId: 1, contract: C2, tokenId: '3', tx: relayed },
+    { chainId: 1, contract: CONTRACT, tokenId: '5', tx: failed },
+    { chainId: 1, contract: CONTRACT, tokenId: '6', tx: foreign },
+    { chainId: 1, contract: CONTRACT, tokenId: '7', tx: offchain },
+    { chainId: 1, contract: CONTRACT, tokenId: '9', tx: good },                      // that transaction minted token 0, not 9
+    { chainId: 1, contract: CONTRACT, tokenId: '1', tx: '0x' + 'ab'.repeat(32) },     // no such transaction: waits, is never listed
+    { chainId: 999, contract: CONTRACT, tokenId: '0', tx: good }, { chainId: 1, contract: 'nope', tokenId: '0', tx: good }, null, 'junk',
+  ];
+  const first = await s.admin({ action: 'importPast' }); assert.equal(first.status, 200, first.raw);
+  assert.deepEqual(first.json.added.sort(), [`1-${C2}-3`, `1-${CONTRACT}-0`].sort());
+  assert.deepEqual(Object.fromEntries(first.json.refused.map(r => [r.id.split('-')[2], r.reason])), { 5: 'tx_failed', 6: 'not_chainpainter_format', 7: 'not_onchain', 9: 'no_mint' });
+  assert.deepEqual(first.json.waiting, [`1-${CONTRACT}-1`]);
+  s.tick(6000); const listed = (await s.call('GET', 'list')).json; assert.equal(listed.stats.artworks, 2);
+  const old = listed.items.find(i => i.title === 'Old one'), rel = listed.items.find(i => i.title === 'Relayed');
+  assert.equal(old.artist.toLowerCase(), ALICE); assert.equal(rel.artist.toLowerCase(), BOB, 'credited to whoever the token was minted to'); assert.ok(old.txUrl.endsWith('/tx/' + good)); assert.equal(old.via, 'backfill'); assert.ok(old.mintedAt > 0, 'with its real mint date');
+  assert.equal(old.remix, false, 'never remixable: nobody was asked');
+  // a second pass adds nothing and does not re-read what is settled
+  const calls = s.chain.calls.length, again = await s.admin({ action: 'importPast' });
+  assert.deepEqual(again.json.added, []); assert.deepEqual(again.json.refused, []); assert.equal(s.chain.calls.filter((m, i) => i >= calls && m === 'eth_getTransactionReceipt').length, 1, 'only the unknown transaction is looked up again');
+  // a moderator removes one: the daily pass must not bring it back
+  await s.admin({ action: 'remove', id: old.id }); s.tick(200000);
+  const cron = await s.call('GET', 'reconcile', { headers: { authorization: 'Bearer cron-secret' } }); assert.equal(cron.status, 200, cron.raw); assert.equal(cron.json.imported, 0);
+  s.tick(6000); assert.equal((await s.call('GET', 'list')).json.stats.artworks, 1);
+  // the chain being unreachable settles nothing: the entry is tried again later
+  const s2 = setup(); const tx2 = s2.chain.mint({ contract: CONTRACT, wallet: ALICE, tokenId: '0', svg }); s2.chain.head += 5; s2.deps.seed = [{ chainId: 1, contract: CONTRACT, tokenId: '0', tx: tx2 }];
+  s2.chain.down = true; assert.deepEqual((await s2.admin({ action: 'importPast' })).json, { added: [], refused: [], waiting: [`1-${CONTRACT}-0`] });
+  s2.chain.down = false; s2.tick(200000); const soon = s2.chain.calls.length;
+  assert.equal((await s2.call('GET', 'reconcile', { headers: { authorization: 'Bearer cron-secret' } })).json.imported, 0); assert.equal(s2.chain.calls.length, soon, 'not retried on every pass: visitors are not kept waiting on a slow chain');
+  s2.tick(3600000); assert.equal((await s2.call('GET', 'reconcile', { headers: { authorization: 'Bearer cron-secret' } })).json.imported, 1, 'an hour on, the daily pass picks it up');
+});
+
+test('the built-in list of earlier mints is well formed', async () => {
+  const { PAST_MINTS } = await import('../../api/_lib/seed.js'); const { CHAINS } = await import('../../api/_lib/chain.js');
+  assert.ok(PAST_MINTS.length >= 1);
+  for (const e of PAST_MINTS){ assert.ok(CHAINS[e.chainId], 'supported chain'); assert.match(e.contract, /^0x[0-9a-f]{40}$/); assert.match(e.tokenId, /^\d+$/); assert.match(e.tx, /^0x[0-9a-f]{64}$/); }
+  assert.equal(new Set(PAST_MINTS.map(e => `${e.chainId}-${e.contract}-${e.tokenId}`)).size, PAST_MINTS.length, 'no duplicates');
+});
+
+test('chain client: a pruned endpoint saying "not found" is not believed until every endpoint has said it', async () => {
+  const { rpcClient } = await import('../../api/_lib/chain.js'); const asked = [];
+  const answers = { 'https://pruned.example': { result: null }, 'https://down.example': 'down', 'https://archive.example': { result: { status: '0x1' } } };
+  const fetchImpl = async url => { asked.push(url); const a = answers[url]; if (a === 'down') return { ok: false, status: 503 }; return { ok: true, json: async () => ({ jsonrpc: '2.0', id: 1, ...a }) }; };
+  const client = list => rpcClient(1, { RPC_URL_1: list.join(',') }, fetchImpl);
+  assert.equal(await client(['https://pruned.example', 'https://archive.example'])('eth_getTransactionReceipt', ['0x1']), null, 'a plain lookup takes the first answer');
+  assert.deepEqual(await client(['https://pruned.example', 'https://down.example', 'https://archive.example'])('eth_getTransactionReceipt', ['0x1'], { deep: true }), { status: '0x1' });
+  assert.equal(await client(['https://pruned.example', 'https://pruned.example'])('eth_getTransactionReceipt', ['0x1'], { deep: true }), null, 'unknown everywhere is unknown');
+  assert.equal(await client(['https://pruned.example', 'https://down.example'])('eth_getTransactionReceipt', ['0x1'], { deep: true }), null);
+  await assert.rejects(client(['https://down.example'])('eth_getTransactionReceipt', ['0x1'], { deep: true }), /503/);
+  answers['https://archive.example'] = { error: { message: 'boom' } };
+  await assert.rejects(client(['https://archive.example'])('eth_call', []), /rpc: boom/);
 });

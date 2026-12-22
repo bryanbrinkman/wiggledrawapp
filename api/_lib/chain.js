@@ -3,10 +3,10 @@
 import { keccakHex, keccak256, hexOfBytes, namehash } from './keccak.js';
 
 export const CHAINS = {
-  1:        { key: 'ethereum',     name: 'Ethereum',     explorer: 'https://etherscan.io',         rpc: ['https://ethereum-rpc.publicnode.com', 'https://eth.llamarpc.com'], opensea: 'ethereum' },
-  8453:     { key: 'base',         name: 'Base',         explorer: 'https://basescan.org',         rpc: ['https://mainnet.base.org', 'https://base-rpc.publicnode.com'], opensea: 'base' },
+  1:        { key: 'ethereum',     name: 'Ethereum',     explorer: 'https://etherscan.io',         rpc: ['https://ethereum-rpc.publicnode.com', 'https://eth.drpc.org', 'https://eth.llamarpc.com'], opensea: 'ethereum' },
+  8453:     { key: 'base',         name: 'Base',         explorer: 'https://basescan.org',         rpc: ['https://mainnet.base.org', 'https://base.drpc.org', 'https://base-rpc.publicnode.com'], opensea: 'base' },
   42161:    { key: 'arbitrum',     name: 'Arbitrum One', explorer: 'https://arbiscan.io',          rpc: ['https://arb1.arbitrum.io/rpc', 'https://arbitrum-one-rpc.publicnode.com'], opensea: 'arbitrum' },
-  11155111: { key: 'sepolia',      name: 'Sepolia',      explorer: 'https://sepolia.etherscan.io', rpc: ['https://ethereum-sepolia-rpc.publicnode.com', 'https://rpc.sepolia.org'], testnet: true },
+  11155111: { key: 'sepolia',      name: 'Sepolia',      explorer: 'https://sepolia.etherscan.io', rpc: ['https://ethereum-sepolia-rpc.publicnode.com', 'https://sepolia.drpc.org', 'https://rpc.sepolia.org'], testnet: true },
   84532:    { key: 'base-sepolia', name: 'Base Sepolia', explorer: 'https://sepolia.basescan.org', rpc: ['https://sepolia.base.org', 'https://base-sepolia-rpc.publicnode.com'], testnet: true },
 };
 export const TRANSFER_TOPIC = keccakHex('Transfer(address,address,uint256)');
@@ -29,8 +29,10 @@ export function rpcClient(chainId, env = {}, fetchImpl = fetch){
   const chain = CHAINS[chainId]; if (!chain) throw new Error('unsupported chain');
   const urls = (env['RPC_URL_' + chainId] || '').split(',').map(s => s.trim()).filter(u => /^https:\/\//.test(u));
   const list = urls.length ? urls : chain.rpc;
-  return async (method, params = []) => {
-    let last = new Error('no endpoint');
+  // `deep`: for looking up a transaction or block that may be old. Many public endpoints prune history and answer
+  // "not found" (null) for a transaction that exists, so a null is only believed once every endpoint has said it.
+  return async (method, params = [], { deep = false } = {}) => {
+    let last = new Error('no endpoint'), sawNull = false;
     for (const url of list){
       const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 9000);
       try {
@@ -38,9 +40,12 @@ export function rpcClient(chainId, env = {}, fetchImpl = fetch){
         if (!res.ok){ last = new Error('rpc http ' + res.status); continue; }
         const j = await res.json();
         if (j && j.error){ const e = new Error('rpc: ' + String(j.error.message || 'error').slice(0, 120)); e.rpc = true; throw e; }
-        return j ? j.result : null;
+        const result = j ? j.result : null;
+        if (deep && result == null){ sawNull = true; continue; }
+        return result;
       } catch (e){ if (e.rpc) throw e; last = e; } finally { clearTimeout(timer); }
     }
+    if (sawNull) return null;
     throw last;
   };
 }

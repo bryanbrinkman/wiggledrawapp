@@ -20,6 +20,7 @@ function headersFor(path){
 async function body(req){ const parts = []; let n = 0; for await (const c of req){ n += c.length; if (n > 2_000_000) throw new Error('too large'); parts.push(c); } return Buffer.concat(parts).toString('utf8'); }
 
 export function startServer({ port = 0, deps = {} } = {}){
+  deps = { seed: [], ...deps };   // the list of earlier mints is for the real site: a local or test server does not go looking on real chains
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://local'), path = url.pathname, query = Object.fromEntries(url.searchParams);

@@ -16,7 +16,7 @@ const READ_CACHE = 'public, max-age=10, s-maxage=20, stale-while-revalidate=120'
 export function makeContext(deps = {}){
   const env = deps.env || process.env, store = deps.store !== undefined ? deps.store : storeFromEnv(env, deps.fetch), clients = new Map();
   const rpc = deps.rpc || (chainId => { if (!clients.has(chainId)) clients.set(chainId, rpcClient(chainId, env, deps.fetch)); return clients.get(chainId); });
-  return { env, store, now: deps.now || Date.now, rpc, ens: deps.ens || (address => ensName(rpc(1), address)) };
+  return { env, store, now: deps.now || Date.now, rpc, seed: deps.seed, ens: deps.ens || (address => ensName(rpc(1), address)) };
 }
 // A POST must come from one of the site's own pages: the listed origins, extra ones in GALLERY_ORIGINS, or the host being served.
 function originAllowed(req, env){
