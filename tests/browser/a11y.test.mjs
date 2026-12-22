@@ -80,7 +80,7 @@ test('shortcut reference: opens from the button and the ? key, filters as you ty
   const page = await open('/');
   try {
     await page.keyboard.press('?'); await page.waitForSelector('#sheet.open #keySearch');
-    assert.equal(await page.textContent('#sheetTitle'), 'Shortcuts'); assert.equal(await page.evaluate(() => document.activeElement.id), 'keySearch', 'the search box has focus');
+    assert.equal(await page.textContent('#sheetTitle'), 'Shortcuts'); await page.waitForFunction(() => document.activeElement.id === 'keySearch', null, { timeout: 2000 });   // the search box takes focus
     const all = await page.$$eval('#keyList kbd', k => k.length); assert.ok(all >= 40, 'lists every shortcut and gesture: ' + all); assert.match(await page.textContent('#keyCount'), new RegExp('^' + all + ' shortcuts and gestures$'));
     const shown = () => page.$$eval('#keyList kbd', ks => ks.filter(k => !k.hidden).map(k => k.textContent + ' = ' + k.nextElementSibling.textContent));
     const tool = () => page.getAttribute('.tool[data-tool=pen]', 'aria-pressed');

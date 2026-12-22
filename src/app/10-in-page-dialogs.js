@@ -31,7 +31,7 @@ function openSheet(title, build, { wide = false } = {}){
   };
   sheetClose = close; window.addEventListener('keydown', key, true);
   $('sheetClose').onclick = close; v.onclick = e => { if (e.target === v) close(); };
-  setTimeout(() => $('sheetClose').focus({ preventScroll: true }), 0);
+  setTimeout(() => (body.querySelector('[data-focus]') || $('sheetClose')).focus({ preventScroll: true }), 0);   // a sheet may name the field to start in
   Promise.resolve(build(body, close)).catch(err => { body.textContent = (err && err.message) || 'Something went wrong'; });
   return close;
 }
@@ -128,8 +128,7 @@ function showHelp(){
       for (const h of heads) h.hidden = !live.has(h);
       count.textContent = !words.length ? rows.length + ' shortcuts and gestures' : n ? n + ' of ' + rows.length + ' match' : 'Nothing matches “' + q.value.trim() + '”. Try a tool name, or an action such as undo.';
     };
-    q.addEventListener('input', apply); body.append(q, count, list); apply();
-    setTimeout(() => q.focus({ preventScroll: true }), 30);
+    q.dataset.focus = '1'; q.addEventListener('input', apply); body.append(q, count, list); apply();
   });
 }
 $('help').addEventListener('click', showHelp);
