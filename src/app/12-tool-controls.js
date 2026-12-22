@@ -1,8 +1,10 @@
 // ---------- tool controls ----------
-document.querySelectorAll('.tool').forEach(b => b.addEventListener('click', () => {
-  document.querySelectorAll('.tool').forEach(x => x.setAttribute('aria-pressed', 'false'));
-  b.setAttribute('aria-pressed', 'true'); S.tool = b.dataset.tool; cv.dataset.tool = S.tool;
-}));
+function setTool(t){
+  const b = document.querySelector('.tool[data-tool="' + t + '"]'); if (!b) return;
+  document.querySelectorAll('.tool[data-tool]').forEach(x => x.setAttribute('aria-pressed', 'false'));
+  b.setAttribute('aria-pressed', 'true'); S.tool = t; cv.dataset.tool = t; requestDraw();
+}
+document.querySelectorAll('.tool[data-tool]').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool)));
 const pal = $('palette');
 // Colours the user added with the + swatch; kept in this browser.
 let CUSTOM = []; try { CUSTOM = JSON.parse(localStorage.getItem('chainpainter:swatches') || '[]').filter(c => /^#[0-9a-f]{6}$/i.test(c)); } catch {}

@@ -35,14 +35,15 @@ export const mConj = (T, m) => mMul(mMul(T, m), mInv(T));
 const fmt = v => { let s = String(Math.round(v * 1e4) / 1e4); if (s === '-0') s = '0'; return s.replace(/^(-?)0\./, '$1.'); };
 export function svgTransform(m){
   const full = 'matrix(' + m.map(fmt).join(' ') + ')';
-  const [a, b, c, d, e, f] = m;
-  if (Math.abs(a - d) < 1e-9 && Math.abs(b + c) < 1e-9 && Math.abs(a * a + b * b - 1) < 1e-9){
-    if (Math.abs(b) < 1e-9 && a > 0) return 'translate(' + fmt(e) + ' ' + fmt(f) + ')';
-    const deg = Math.atan2(b, a) * 180 / Math.PI;
+  const [a, b, c, d, e, f] = m, tol = 2e-6;   // stored matrices are rounded to 6 decimals
+  if (Math.abs(a - d) < tol && Math.abs(b + c) < tol && Math.abs(a * a + b * b - 1) < 1e-5){
+    if (Math.abs(b) < tol && a > 0) return 'translate(' + fmt(e) + ' ' + fmt(f) + ')';
+    const snap = (v, q) => { const r = Math.round(v * q) / q; return Math.abs(v - r) < 2e-3 ? r : v; };
+    const deg = snap(Math.atan2(b, a) * 180 / Math.PI, 100);
     // centre of rotation: solve (I - R)·c = t
-    const k = (1 - a) * (1 - a) + b * b, cx = ((1 - a) * e - b * f) / k, cy = (b * e + (1 - a) * f) / k;
+    const k = (1 - a) * (1 - a) + b * b, cx = snap(((1 - a) * e - b * f) / k, 100), cy = snap((b * e + (1 - a) * f) / k, 100);
     const short = 'rotate(' + fmt(deg) + (Math.abs(cx) < 5e-5 && Math.abs(cy) < 5e-5 ? '' : ' ' + fmt(cx) + ' ' + fmt(cy)) + ')';
-    // only use it if the rounded form reproduces the matrix closely enough (within 0.05 px across a 4096 canvas)
+    // only use it if the printed form reproduces the matrix closely enough (0.05 px anywhere on the canvas)
     const back = mRotate(Number(fmt(deg)) * Math.PI / 180, Number(fmt(cx)), Number(fmt(cy)));
     if (short.length < full.length && back.every((v, i) => Math.abs(v - m[i]) < (i < 4 ? 1e-5 : 0.05))) return short;
   }

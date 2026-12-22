@@ -38,10 +38,10 @@ function paintStroke(c, st, path){
 // Paints strokes in drawing order on frame f: erasers cut what came before them, symmetry copies are placed with
 // the same matrices the export writes into <use transform>. pathFor(stroke) → Path2D.
 function paintList(c, list, f, pathFor){
-  for (const b of layerBlocks(list, f)) for (const [run, mats] of symRuns(b.items)) for (let k = -1; k < mats.length; k++){
-    if (k >= 0){ c.save(); c.transform(...mats[k]); }
+  for (const b of layerBlocks(list, f)) for (const [run, mats] of symRuns(b.items)) for (const m of symPlan(mats).order){
+    if (m !== M_ID){ c.save(); c.transform(...m); }
     for (const st of run) paintStroke(c, st, pathFor(st));
-    if (k >= 0) c.restore();
+    if (m !== M_ID) c.restore();
   }
   c.globalCompositeOperation = 'source-over';
 }
@@ -92,9 +92,13 @@ function scratchFrom(src){   // a throwaway copy of a layer bitmap to draw in-pr
 //   liveStrokes(li)  → strokes in progress to paint on top of layer li (the pen stroke under the pointer)
 //   previewLayer(li) → { list, fresh } : a whole replacement stroke list for layer li while something on it is being
 //                      dragged; fresh is the Set of strokes in it that are new this instant (not cached)
-//   drawOverlay(ctx) → guides and handles, drawn last. They exist only on screen: exports never read this canvas.
+//   overlays         → functions that draw guides and handles last, in canvas units. They exist only on screen:
+//                      no export ever reads this canvas (SVG and PNG come from the document, GIF from its own render).
 const liveStrokes = li => (live && li === S.active) ? (Array.isArray(live) ? live : [live]) : null;
-let previewLayer = () => null, drawOverlay = null;
+let previewLayer = () => null;
+const overlays = [];
+// Canvas units per CSS pixel on screen, so guides and handles keep a constant size at any zoom.
+const unitPx = () => S.w / Math.max(1, cv.offsetWidth * view.z);
 
 let tintC = null;
 function drawGlitch(target, src, li, f, k, alpha = 1){   // src: the rendered layer; k: device px per canvas px; alpha: the layer's opacity
@@ -137,7 +141,7 @@ function draw(){
     ctx.fillText('draw here', S.w / 2, S.h / 2 - S.w / 40); ctx.font = Math.round(S.w / 40) + 'px "Pixelify Sans", monospace';
     ctx.fillText('press ? for shortcuts', S.w / 2, S.h / 2 + S.w / 40); ctx.restore();
   }
-  if (drawOverlay && !viewing){ ctx.save(); ctx.scale(dpr, dpr); drawOverlay(ctx); ctx.restore(); }
+  if (overlays.length && !viewing){ ctx.save(); ctx.scale(dpr, dpr); for (const fn of overlays) fn(ctx); ctx.restore(); }
 }
 let flashOn = false;
 function flashCanvas(){

@@ -2,13 +2,15 @@
 // <animate> per group toggles which is displayed. Frame 0 is the static fallback.
 //
 // Inside a frame, consecutive strokes with the same colour and width share a <g>. Strokes drawn with symmetry are
-// written once and placed again with <use transform>, so a mirrored or kaleidoscope stroke costs its path data once.
+// written once and placed again with <use transform>, nested stage by stage (see symPlan), so a mirrored or
+// kaleidoscope stroke costs its path data once plus a handful of references shared by the whole run of strokes.
 // Eraser strokes cut only what was drawn before them on their layer: each run of eraser strokes becomes a <mask>
 // around everything the layer held up to that point, which is exactly what the canvas does.
 import { inFrame, layerAmp, layerAlpha, alphaAttr } from './doc.js';
 import { kindOf } from './path.js';
 import { symKey, svgTransform } from './geom.js';
 import { glitchBands, glitchFrame } from './glitch.js';
+import { symPlan } from './symmetry.js';
 
 // Does the piece move? Only layers that are visible and have something painted count.
 export function isAnimated(doc){
@@ -62,8 +64,14 @@ export function buildSVG(doc, pathsOf){
     for (const [run, mats] of symRuns(items.map(x => x.st))){
       const part = colourRuns(items.splice(0, run.length), colored);
       if (!mats.length){ out += part; continue; }
-      const id = 's' + (++ids), single = part.indexOf('<g', 1) < 0;   // one colour group: the id goes straight on it
-      out += (single ? `<g id="${id}"` + part.slice(2) : `<g id="${id}">${part}</g>`) + mats.map(m => `<use href="#${id}" transform="${svgTransform(m)}"/>`).join('');
+      let id = 's' + (++ids), single = part.indexOf('<g', 1) < 0;   // one colour group: the id goes straight on it
+      let cur = single ? `<g id="${id}"` + part.slice(2) : `<g id="${id}">${part}</g>`;
+      const { levels } = symPlan(mats);
+      levels.forEach((lv, i) => {
+        const uses = lv.map(m => `<use href="#${id}" transform="${svgTransform(m)}"/>`).join('');
+        if (i === levels.length - 1) cur += uses; else { id = 's' + (++ids); cur = `<g id="${id}">${cur}${uses}</g>`; }
+      });
+      out += cur;
     }
     return out;
   };

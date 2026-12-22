@@ -68,6 +68,24 @@ button,.tool{
 button:active,.tool:active{transform:translateY(3px);box-shadow:none}
 button:focus-visible,.tool:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:1px}
 .tool[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:#8a2812}
+.tbtn[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:#8a2812}
+.tbtn svg{width:18px;height:18px;display:block;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tools{position:relative}
+/* Popover anchored under the toolbar (symmetry settings, and other compact option panels). */
+.pop{position:absolute;left:-2px;right:-2px;top:calc(100% + 4px);z-index:8;background:var(--chrome);color:var(--ink);border:2px solid var(--chrome-edge);box-shadow:4px 4px 0 var(--desk-deep);padding:8px;display:flex;flex-direction:column;gap:8px}
+.pop[hidden]{display:none}
+.pop-h{display:flex;align-items:center;justify-content:space-between;font-size:13px}
+.pop-hint{font-size:12px;color:var(--muted);margin:0}
+.pop .row{display:flex;gap:6px;flex-wrap:wrap}
+.pop .small[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:#8a2812}
+.symmodes{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.symmode{display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 2px;font-size:11px;min-height:0;line-height:1.1}
+.symmode svg{width:34px;height:34px;display:block;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.symmode svg .ax{stroke:var(--muted);stroke-width:1;stroke-dasharray:2 2}
+.symmode svg .mk{stroke:var(--accent);stroke-width:2.2}
+.symmode[aria-checked="true"]{background:var(--accent);color:#fff;border-color:#8a2812}
+.symmode[aria-checked="true"] svg .ax{stroke:#ffd9d0}
+.symmode[aria-checked="true"] svg .mk{stroke:#fff}
 .icon{padding:3px 6px;min-height:28px}
 .icon svg{width:16px;height:16px;display:block;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .setups{display:flex;flex-direction:column;gap:6px;margin:10px 0 14px;max-height:60vh;overflow:auto;font-size:14px}
@@ -283,11 +301,22 @@ button:disabled{opacity:.45;cursor:default;transform:none;box-shadow:var(--shado
   <button class="tool" data-tool="eraser" aria-pressed="false" title="Eraser (E)"><svg viewBox="0 0 24 24"><path d="M3 15l9-9 7 7-6 6H8z M8 19h12"/></svg></button>
   <button class="tool" data-tool="fill" aria-pressed="false" title="Fill (G): tap an enclosed area to fill it; tap a fill to recolour it"><svg viewBox="0 0 24 24"><path d="M5 12l7-7 7 7-7 7z M12 5V3 M19 12c0 0 2 2.5 2 4a2 2 0 0 1-4 0c0-1.5 2-4 2-4z M5 12h14"/></svg></button>
   <button class="tool" data-tool="move" aria-pressed="false" title="Move layer (V): drag, or arrow keys (Shift = 10 px)"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3m3-3l3 3M12 21l-3-3m3 3l3-3M3 12l3-3m-3 3l3 3M21 12l-3-3m3 3l-3 3"/></svg></button>
+  <button class="tbtn" id="symBtn" aria-pressed="false" aria-haspopup="dialog" aria-expanded="false" aria-controls="symPop" title="Symmetry (Y): mirror, radial and kaleidoscope drawing" aria-label="Symmetry"><svg viewBox="0 0 24 24"><path d="M12 2v20" stroke-dasharray="2 3"/><path d="M9 7l-5 5 5 5zM15 7l5 5-5 5z"/></svg></button>
   <span class="brk"></span>
   <button id="undo" title="Undo (Ctrl/⌘ Z)">Undo</button>
   <button id="redo" title="Redo (Shift Ctrl/⌘ Z)">Redo</button>
   <button id="help" class="fs" title="Keyboard shortcuts (?)">?</button>
   <button id="fs" class="fs" title="Full screen (F)">⛶</button>
+  <div class="pop" id="symPop" role="dialog" aria-label="Symmetry settings" hidden>
+    <div class="pop-h"><b>Symmetry</b><button class="small" id="symClose" aria-label="Close symmetry settings">×</button></div>
+    <div class="symmodes" id="symModes" role="radiogroup" aria-label="Symmetry mode"></div>
+    <label class="sl" id="symNRow">Segments <input type="range" id="symN" min="2" max="16" step="1" value="6"><output id="symNOut">6</output></label>
+    <div class="row">
+      <button class="small" id="symGuides" aria-pressed="true" title="Show or hide the guide lines. Guides are never part of an export.">Guides</button>
+      <button class="small" id="symReset" title="Put the symmetry centre back in the middle of the canvas">Reset centre</button>
+    </div>
+    <p class="pop-hint" id="symHint"></p>
+  </div>
 </div>
 
 <h2 class="sec sec-color" data-sec="color"><button class="sec-t" aria-expanded="true">Color &amp; brush <span class="dim">palette · brush size</span></button></h2>
@@ -536,14 +565,15 @@ const mConj = (T, m) => mMul(mMul(T, m), mInv(T));
 const fmt = v => { let s = String(Math.round(v * 1e4) / 1e4); if (s === '-0') s = '0'; return s.replace(/^(-?)0\./, '$1.'); };
 function svgTransform(m){
   const full = 'matrix(' + m.map(fmt).join(' ') + ')';
-  const [a, b, c, d, e, f] = m;
-  if (Math.abs(a - d) < 1e-9 && Math.abs(b + c) < 1e-9 && Math.abs(a * a + b * b - 1) < 1e-9){
-    if (Math.abs(b) < 1e-9 && a > 0) return 'translate(' + fmt(e) + ' ' + fmt(f) + ')';
-    const deg = Math.atan2(b, a) * 180 / Math.PI;
+  const [a, b, c, d, e, f] = m, tol = 2e-6;   // stored matrices are rounded to 6 decimals
+  if (Math.abs(a - d) < tol && Math.abs(b + c) < tol && Math.abs(a * a + b * b - 1) < 1e-5){
+    if (Math.abs(b) < tol && a > 0) return 'translate(' + fmt(e) + ' ' + fmt(f) + ')';
+    const snap = (v, q) => { const r = Math.round(v * q) / q; return Math.abs(v - r) < 2e-3 ? r : v; };
+    const deg = snap(Math.atan2(b, a) * 180 / Math.PI, 100);
     // centre of rotation: solve (I - R)·c = t
-    const k = (1 - a) * (1 - a) + b * b, cx = ((1 - a) * e - b * f) / k, cy = (b * e + (1 - a) * f) / k;
+    const k = (1 - a) * (1 - a) + b * b, cx = snap(((1 - a) * e - b * f) / k, 100), cy = snap((b * e + (1 - a) * f) / k, 100);
     const short = 'rotate(' + fmt(deg) + (Math.abs(cx) < 5e-5 && Math.abs(cy) < 5e-5 ? '' : ' ' + fmt(cx) + ' ' + fmt(cy)) + ')';
-    // only use it if the rounded form reproduces the matrix closely enough (within 0.05 px across a 4096 canvas)
+    // only use it if the printed form reproduces the matrix closely enough (0.05 px anywhere on the canvas)
     const back = mRotate(Number(fmt(deg)) * Math.PI / 180, Number(fmt(cx)), Number(fmt(cy)));
     if (short.length < full.length && back.every((v, i) => Math.abs(v - m[i]) < (i < 4 ? 1e-5 : 0.05))) return short;
   }
@@ -952,12 +982,90 @@ function optimizeDoc(doc, target, sizeOf){
   }
   return best;
 }
+// ── src/lib/symmetry.js ──
+// Symmetry modes → the list of extra placements (matrices) a stroke gets. The identity is implied and not listed.
+
+const SYM_MODES = ['off', 'h', 'v', 'quad', 'diag', 'radial', 'kaleido'];
+const SYM_LABEL = { off: 'Off', h: 'Horizontal mirror', v: 'Vertical mirror', quad: 'Four-way', diag: 'Diagonal', radial: 'Radial', kaleido: 'Kaleidoscope' };
+const symSegments = n => Math.max(2, Math.min(16, Math.round(n) || 2));
+// h: left and right mirror each other (across a vertical line).  v: top and bottom (across a horizontal line).
+// quad: both.  diag: across the diagonal running top-left to bottom-right.
+// radial: n rotated copies.  kaleido: n rotated copies, each also mirrored (2n images).
+function symMatrices({ mode, n, cx, cy }){
+  const out = [], T = Math.PI * 2;
+  if (mode === 'h') out.push(mReflect(Math.PI / 2, cx, cy));
+  else if (mode === 'v') out.push(mReflect(0, cx, cy));
+  else if (mode === 'quad') out.push(mReflect(Math.PI / 2, cx, cy), mReflect(0, cx, cy), mRotate(Math.PI, cx, cy));
+  else if (mode === 'diag') out.push(mReflect(Math.PI / 4, cx, cy));
+  else if (mode === 'radial'){ const k = symSegments(n); for (let i = 1; i < k; i++) out.push(mRotate(T * i / k, cx, cy)); }
+  else if (mode === 'kaleido'){ const k = symSegments(n); for (let i = 1; i < k; i++) out.push(mRotate(T * i / k, cx, cy)); for (let i = 0; i < k; i++) out.push(mReflect(Math.PI * i / k + Math.PI / 2, cx, cy)); }
+  return out.map(mRound);
+}
+// Guide lines to draw for a mode, as angles (radians) of lines through the centre. Solid = mirror axis.
+function symGuides({ mode, n }){
+  const k = symSegments(n);
+  if (mode === 'h') return [{ a: Math.PI / 2, mirror: true }];
+  if (mode === 'v') return [{ a: 0, mirror: true }];
+  if (mode === 'quad') return [{ a: 0, mirror: true }, { a: Math.PI / 2, mirror: true }];
+  if (mode === 'diag') return [{ a: Math.PI / 4, mirror: true }];
+  if (mode === 'radial') return Array.from({ length: k }, (_, i) => ({ a: Math.PI * 2 * i / k - Math.PI / 2, mirror: false, ray: true }));
+  if (mode === 'kaleido') return Array.from({ length: k }, (_, i) => ({ a: Math.PI * i / k + Math.PI / 2, mirror: true }));
+  return [];
+}
+
+// ----- writing symmetry compactly -----
+// The copies of a mirror / radial / kaleidoscope stroke form a group, so they can be built in stages instead of
+// being listed one by one: mirror the stroke once, then rotate that pair; and a rotation by 1/16 turn is four
+// doublings rather than fifteen separate placements. symPlan() recognises that structure in a list of matrices
+// and returns
+//   levels: [[T, …], …]  stage by stage: place the group built so far again with each T
+//   order:  every placement (identity first) in the order those stages paint them
+// The canvas paints in `order` and the SVG nests <use> elements by `levels`, so both show the same stacking.
+// A 6-segment kaleidoscope is 4 references instead of 11; 16-fold radial is 4 instead of 15.
+// Lists that are not such a group (hand-edited files) fall back to one flat stage.
+const TAU = Math.PI * 2;
+const primeFactors = n => { const out = []; for (let p = 2; n > 1; p++) while (n % p === 0){ out.push(p); n /= p; } return out; };
+const rotCentre = m => { const a = m[0], b = m[1], e = m[4], f = m[5], k = (1 - a) * (1 - a) + b * b; return [((1 - a) * e - b * f) / k, (b * e + (1 - a) * f) / k]; };
+const planCache = new Map();
+function symPlan(mats){
+  if (!mats || !mats.length) return { levels: [], order: [M_ID] };
+  const key = mats.map(m => m.join(',')).join(';');
+  let plan = planCache.get(key);
+  if (!plan){ plan = structured(mats) || { levels: [mats], order: [M_ID, ...mats] }; if (planCache.size > 200) planCache.clear(); planCache.set(key, plan); }
+  return plan;
+}
+function structured(mats){
+  if (mats.length < 2 || !mats.every(m => mIsIsometry(m, 1e-4))) return null;
+  const rots = mats.filter(m => mDet(m) > 0), refl = mats.filter(m => mDet(m) < 0), k = rots.length + 1;
+  if (refl.length && refl.length !== k) return null;
+  let c = null;
+  const angles = [];
+  for (const m of rots){
+    const a = Math.atan2(m[1], m[0]); if (Math.abs(a) < 1e-6) return null;   // a plain translation is not part of such a group
+    const q = rotCentre(m); if (!c) c = q; else if (Math.hypot(c[0] - q[0], c[1] - q[1]) > 0.02) return null;
+    angles.push(((a % TAU) + TAU) % TAU);
+  }
+  angles.sort((x, y) => x - y);
+  if (!angles.every((a, i) => Math.abs(a - TAU * (i + 1) / k) < 1e-4)) return null;
+  const levels = [];
+  if (refl.length) levels.push([refl[0]]);
+  let alpha = TAU;
+  for (const p of primeFactors(k)){ const lv = []; for (let i = 1; i < p; i++) lv.push(mRound(mRotate(alpha * i / p, c[0], c[1]))); levels.push(lv); alpha /= p; }
+  let order = [M_ID];
+  for (const lv of levels) order = order.concat(...lv.map(T => order.map(m => m === M_ID ? T : mRound(mMul(T, m)))));
+  // The stages must produce exactly the placements that were asked for.
+  const close = (m, n) => m.every((v, i) => Math.abs(v - n[i]) < (i < 4 ? 1e-4 : 0.02));
+  const rest = mats.slice();
+  for (const m of order.slice(1)){ const i = rest.findIndex(n => close(m, n)); if (i < 0) return null; rest.splice(i, 1); }
+  return rest.length ? null : { levels, order };
+}
 // ── src/lib/svg.js ──
 // The exported SVG. Self-contained SMIL animation: the drawing is written once per frame as a frame group and one
 // <animate> per group toggles which is displayed. Frame 0 is the static fallback.
 //
 // Inside a frame, consecutive strokes with the same colour and width share a <g>. Strokes drawn with symmetry are
-// written once and placed again with <use transform>, so a mirrored or kaleidoscope stroke costs its path data once.
+// written once and placed again with <use transform>, nested stage by stage (see symPlan), so a mirrored or
+// kaleidoscope stroke costs its path data once plus a handful of references shared by the whole run of strokes.
 // Eraser strokes cut only what was drawn before them on their layer: each run of eraser strokes becomes a <mask>
 // around everything the layer held up to that point, which is exactly what the canvas does.
 
@@ -1013,8 +1121,14 @@ function buildSVG(doc, pathsOf){
     for (const [run, mats] of symRuns(items.map(x => x.st))){
       const part = colourRuns(items.splice(0, run.length), colored);
       if (!mats.length){ out += part; continue; }
-      const id = 's' + (++ids), single = part.indexOf('<g', 1) < 0;   // one colour group: the id goes straight on it
-      out += (single ? `<g id="${id}"` + part.slice(2) : `<g id="${id}">${part}</g>`) + mats.map(m => `<use href="#${id}" transform="${svgTransform(m)}"/>`).join('');
+      let id = 's' + (++ids), single = part.indexOf('<g', 1) < 0;   // one colour group: the id goes straight on it
+      let cur = single ? `<g id="${id}"` + part.slice(2) : `<g id="${id}">${part}</g>`;
+      const { levels } = symPlan(mats);
+      levels.forEach((lv, i) => {
+        const uses = lv.map(m => `<use href="#${id}" transform="${svgTransform(m)}"/>`).join('');
+        if (i === levels.length - 1) cur += uses; else { id = 's' + (++ids); cur = `<g id="${id}">${cur}${uses}</g>`; }
+      });
+      out += cur;
     }
     return out;
   };
@@ -1060,36 +1174,6 @@ function buildSVG(doc, pathsOf){
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${doc.w} ${doc.h}" width="${doc.w}" height="${doc.h}" fill="none" stroke-linecap="round" stroke-linejoin="round">`
     + (defs ? `<defs>${defs}</defs>` : '')
     + `<rect width="${doc.w}" height="${doc.h}" fill="${doc.bg}"/>${body}</svg>`;
-}
-// ── src/lib/symmetry.js ──
-// Symmetry modes → the list of extra placements (matrices) a stroke gets. The identity is implied and not listed.
-
-const SYM_MODES = ['off', 'h', 'v', 'quad', 'diag', 'radial', 'kaleido'];
-const SYM_LABEL = { off: 'Off', h: 'Horizontal mirror', v: 'Vertical mirror', quad: 'Four-way', diag: 'Diagonal', radial: 'Radial', kaleido: 'Kaleidoscope' };
-const symSegments = n => Math.max(2, Math.min(16, Math.round(n) || 2));
-// h: left and right mirror each other (across a vertical line).  v: top and bottom (across a horizontal line).
-// quad: both.  diag: across the diagonal running top-left to bottom-right.
-// radial: n rotated copies.  kaleido: n rotated copies, each also mirrored (2n images).
-function symMatrices({ mode, n, cx, cy }){
-  const out = [], T = Math.PI * 2;
-  if (mode === 'h') out.push(mReflect(Math.PI / 2, cx, cy));
-  else if (mode === 'v') out.push(mReflect(0, cx, cy));
-  else if (mode === 'quad') out.push(mReflect(Math.PI / 2, cx, cy), mReflect(0, cx, cy), mRotate(Math.PI, cx, cy));
-  else if (mode === 'diag') out.push(mReflect(Math.PI / 4, cx, cy));
-  else if (mode === 'radial'){ const k = symSegments(n); for (let i = 1; i < k; i++) out.push(mRotate(T * i / k, cx, cy)); }
-  else if (mode === 'kaleido'){ const k = symSegments(n); for (let i = 1; i < k; i++) out.push(mRotate(T * i / k, cx, cy)); for (let i = 0; i < k; i++) out.push(mReflect(Math.PI * i / k + Math.PI / 2, cx, cy)); }
-  return out.map(mRound);
-}
-// Guide lines to draw for a mode, as angles (radians) of lines through the centre. Solid = mirror axis.
-function symGuides({ mode, n }){
-  const k = symSegments(n);
-  if (mode === 'h') return [{ a: Math.PI / 2, mirror: true }];
-  if (mode === 'v') return [{ a: 0, mirror: true }];
-  if (mode === 'quad') return [{ a: 0, mirror: true }, { a: Math.PI / 2, mirror: true }];
-  if (mode === 'diag') return [{ a: Math.PI / 4, mirror: true }];
-  if (mode === 'radial') return Array.from({ length: k }, (_, i) => ({ a: Math.PI * 2 * i / k - Math.PI / 2, mirror: false, ray: true }));
-  if (mode === 'kaleido') return Array.from({ length: k }, (_, i) => ({ a: Math.PI * i / k + Math.PI / 2, mirror: true }));
-  return [];
 }
 // ---------- state ----------
 // The document (what is saved, shared and exported) lives in S, next to a little editor state (tool, colour, playhead).
@@ -1203,10 +1287,10 @@ function paintStroke(c, st, path){
 // Paints strokes in drawing order on frame f: erasers cut what came before them, symmetry copies are placed with
 // the same matrices the export writes into <use transform>. pathFor(stroke) → Path2D.
 function paintList(c, list, f, pathFor){
-  for (const b of layerBlocks(list, f)) for (const [run, mats] of symRuns(b.items)) for (let k = -1; k < mats.length; k++){
-    if (k >= 0){ c.save(); c.transform(...mats[k]); }
+  for (const b of layerBlocks(list, f)) for (const [run, mats] of symRuns(b.items)) for (const m of symPlan(mats).order){
+    if (m !== M_ID){ c.save(); c.transform(...m); }
     for (const st of run) paintStroke(c, st, pathFor(st));
-    if (k >= 0) c.restore();
+    if (m !== M_ID) c.restore();
   }
   c.globalCompositeOperation = 'source-over';
 }
@@ -1257,9 +1341,13 @@ function scratchFrom(src){   // a throwaway copy of a layer bitmap to draw in-pr
 //   liveStrokes(li)  → strokes in progress to paint on top of layer li (the pen stroke under the pointer)
 //   previewLayer(li) → { list, fresh } : a whole replacement stroke list for layer li while something on it is being
 //                      dragged; fresh is the Set of strokes in it that are new this instant (not cached)
-//   drawOverlay(ctx) → guides and handles, drawn last. They exist only on screen: exports never read this canvas.
+//   overlays         → functions that draw guides and handles last, in canvas units. They exist only on screen:
+//                      no export ever reads this canvas (SVG and PNG come from the document, GIF from its own render).
 const liveStrokes = li => (live && li === S.active) ? (Array.isArray(live) ? live : [live]) : null;
-let previewLayer = () => null, drawOverlay = null;
+let previewLayer = () => null;
+const overlays = [];
+// Canvas units per CSS pixel on screen, so guides and handles keep a constant size at any zoom.
+const unitPx = () => S.w / Math.max(1, cv.offsetWidth * view.z);
 
 let tintC = null;
 function drawGlitch(target, src, li, f, k, alpha = 1){   // src: the rendered layer; k: device px per canvas px; alpha: the layer's opacity
@@ -1302,7 +1390,7 @@ function draw(){
     ctx.fillText('draw here', S.w / 2, S.h / 2 - S.w / 40); ctx.font = Math.round(S.w / 40) + 'px "Pixelify Sans", monospace';
     ctx.fillText('press ? for shortcuts', S.w / 2, S.h / 2 + S.w / 40); ctx.restore();
   }
-  if (drawOverlay && !viewing){ ctx.save(); ctx.scale(dpr, dpr); drawOverlay(ctx); ctx.restore(); }
+  if (overlays.length && !viewing){ ctx.save(); ctx.scale(dpr, dpr); for (const fn of overlays) fn(ctx); ctx.restore(); }
 }
 let flashOn = false;
 function flashCanvas(){
@@ -1433,6 +1521,7 @@ function bucketAt(p){
   const st = { color: S.color, size: 2, fill: true, pts: loops[0], closed: true, sharp: true, j: newSeed() };
   if (S.anim && !allFrames) st.f = S.cur;
   if (loops.length > 1) st.holes = loops.slice(1);
+  const mats = currentSym(); if (mats.length) st.sym = mats;
   // Fills sit beneath this layer's strokes, above its earlier fills.
   const first = L.strokes.findIndex(s => !s.fill), at = first < 0 ? L.strokes.length : first;
   L.strokes.splice(at, 0, st);
@@ -1440,7 +1529,6 @@ function bucketAt(p){
   invalidate(); draw();
 }
 // ---------- input ----------
-let drawing = false, start = null, raw = [], moving = false, moved = [0, 0];
 function pos(e){
   const r = cv.getBoundingClientRect();
   return [ (e.clientX - r.left) * S.w / r.width, (e.clientY - r.top) * S.h / r.height ];
@@ -1462,10 +1550,10 @@ function zoomAt(cx, cy, z){   // zoom while keeping the canvas point under clien
 let sharpT = 0;
 const sharpen = () => { clearTimeout(sharpT); sharpT = setTimeout(fitCanvas, 160); };   // once the gesture settles, re-render at the new zoom
 $('zoomReset').addEventListener('click', () => { view.z = 1; view.x = view.y = 0; fitCanvas(); });
-const touches = new Map(); let pinch = null, pendingFill = null;
+const touches = new Map(); let pinch = null;
 function abortStroke(){   // a second finger landed: whatever the first finger began was not a stroke
-  if (moving){ translateLayer(layer(), -moved[0], -moved[1], moveFrame()); moving = false; }
-  drawing = false; live = null; pendingFill = null; draw();
+  if (act){ const a = act; act = null; if (a.cancel) a.cancel(); }
+  live = null; draw();
 }
 // Registered before the drawing handlers so a pinch can swallow its own events.
 cv.addEventListener('pointerdown', e => {
@@ -1499,48 +1587,158 @@ cv.parentElement.addEventListener('wheel', e => {
   else if (view.z > 1){ e.preventDefault(); view.x -= e.deltaX; view.y -= e.deltaY; applyView(); }   // zoomed in: the wheel pans
 }, { passive: false });
 
-cv.addEventListener('pointerdown', e => {
-  if (viewing) return;
-  if (!layer().visible){ toast('This layer is hidden'); return; }
+// One pointer drives one action at a time. pointerdown picks the action for the tool in hand; the action object
+// says what moving, lifting and cancelling mean. A second finger cancels it (see abortStroke above).
+let act = null;
+function pickAct(e, p){
+  const knob = symKnobAct(e, p); if (knob) return knob;
+  const L = layer();
+  if (!L.visible){ toast('This layer is hidden'); return null; }
   if (S.tool === 'move'){
-    if (!layer().strokes.length){ toast('Nothing on this layer to move'); return; }
-    e.preventDefault(); cv.setPointerCapture(e.pointerId); moving = true; start = pos(e); moved = [0, 0]; return;
+    if (!L.strokes.length){ toast('Nothing on this layer to move'); return null; }
+    return moveLayerAct(p);
   }
-  if (budgetBytes() > LIMIT()){ e.preventDefault(); flashCanvas(); toast(FULL_MSG); return; }
-  if (S.tool === 'fill'){ e.preventDefault(); if (e.pointerType === 'touch') pendingFill = { id: e.pointerId, p: pos(e) }; else bucketAt(pos(e)); return; }
-  e.preventDefault(); cv.setPointerCapture(e.pointerId);
-  drawing = true; start = pos(e); raw = [start];
-  live = { color: S.color, size: S.size, pts: [start], closed: false, sharp: false, j: newSeed() };
-  if (S.tool === 'eraser') live.erase = true;
-  if (S.anim && !allFrames) live.f = S.cur;
-  draw();
-});
-function applyMove(p){
-  if (S.tool === 'pen' || S.tool === 'eraser'){ raw.push(p); live.pts = simplify(raw, SIMPLIFY_EPS); }
-  else { const s = shapePts(S.tool, start, p); live.pts = s.pts; live.closed = s.closed; live.sharp = !!s.sharp; }
+  if (budgetBytes() > LIMIT()){ flashCanvas(); toast(FULL_MSG); return null; }
+  if (S.tool === 'fill') return e.pointerType === 'touch' ? { up: () => bucketAt(p) } : (bucketAt(p), null);   // on touch, wait for the lift so a pinch never fills
+  return drawAct(p);
 }
-function dragMove(e){
-  const p = pos(e), dx = Math.round(p[0] - start[0]) - moved[0], dy = Math.round(p[1] - start[1]) - moved[1];
-  if (dx || dy){ translateLayer(layer(), dx, dy, moveFrame()); moved[0] += dx; moved[1] += dy; requestDraw(); }
+function moveLayerAct(start){
+  const before = L => L.strokes, L = layer(), orig = before(L); let dx = 0, dy = 0;
+  const to = p => { const nx = Math.round(p[0] - start[0]), ny = Math.round(p[1] - start[1]); if (nx === dx && ny === dy) return; L.strokes = orig; translateLayer(L, nx, ny, moveFrame()); dx = nx; dy = ny; requestDraw(); };
+  return { move: (e, p) => to(p), up: (e, p) => { to(p); if (dx || dy) invalidate(); draw(); }, cancel: () => { L.strokes = orig; draw(); } };
 }
-cv.addEventListener('pointermove', e => {
-  if (moving){ dragMove(e); return; }
-  if (!drawing) return; applyMove(pos(e)); requestDraw();   // repainted on the next display frame, not once per event
+function drawAct(start){
+  const tool = S.tool, raw = [start];
+  const st = live = { color: S.color, size: S.size, pts: [start], closed: false, sharp: false, j: newSeed() };
+  if (tool === 'eraser') st.erase = true;
+  if (S.anim && !allFrames) st.f = S.cur;
+  const mats = currentSym(); if (mats.length) st.sym = mats;   // mirrored copies show while drawing and are stored as one stroke
+  const apply = p => {
+    if (tool === 'pen' || tool === 'eraser'){ raw.push(p); st.pts = simplify(raw, SIMPLIFY_EPS); }
+    else { const s = shapePts(tool, start, p); st.pts = s.pts; st.closed = s.closed; st.sharp = !!s.sharp; }
+  };
+  requestDraw();
+  return {
+    move: (e, p) => { apply(p); requestDraw(); },   // repainted on the next display frame, not once per event
+    up: (e, p) => {
+      apply(p); st.pts = st.pts.map(([x, y]) => [Math.round(x), Math.round(y)]);
+      const L = layer(); L.strokes.push(st); live = null;
+      if (budgetBytes() > LIMIT()){ L.strokes.pop(); flashCanvas(); toast('That stroke would go over 96 KB. ' + FULL_HINT); return; }
+      invalidate(); draw();
+    },
+    cancel: () => { live = null; draw(); },
+  };
+}
+cv.addEventListener('pointerdown', e => {
+  if (viewing || act) return;
+  const a = pickAct(e, pos(e)); if (!a) return;
+  e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch { /* synthetic pointers cannot be captured */ }
+  a.id = e.pointerId; act = a;
 });
-cv.addEventListener('pointerup', e => {
-  if (pendingFill && pendingFill.id === e.pointerId){ const f = pendingFill; pendingFill = null; bucketAt(f.p); return; }
-  if (moving){ dragMove(e); moving = false; if (moved[0] || moved[1]) invalidate(); draw(); return; }
-  if (!drawing) return; drawing = false;
-  applyMove(pos(e));
-  live.pts = live.pts.map(([x, y]) => [Math.round(x), Math.round(y)]);
-  const L = layer(); L.strokes.push(live); live = null; touch();
-  if (budgetBytes() > LIMIT()){ L.strokes.pop(); touch(); flashCanvas(); toast('That stroke would go over 96 KB. ' + FULL_HINT); return; }
-  invalidate(); draw();
+cv.addEventListener('pointermove', e => { if (act && act.id === e.pointerId && act.move) act.move(e, pos(e)); });
+cv.addEventListener('pointerup', e => { if (!act || act.id !== e.pointerId) return; const a = act; act = null; if (a.up) a.up(e, pos(e)); });
+cv.addEventListener('pointercancel', e => { if (!act || act.id !== e.pointerId) return; const a = act; act = null; if (a.cancel) a.cancel(); });
+// ---------- symmetry ----------
+// With a symmetry mode on, each stroke is stored once together with the placements of its copies (stroke.sym).
+// The copies appear while you draw, wobble as mirror images of the original, undo as one step, and are written to
+// the export as <use> references rather than repeated path data. The guides exist only on screen.
+const SYM = { mode: 'off', last: 'h', n: 6, cx: null, cy: null, guides: true };
+try {
+  const v = JSON.parse(localStorage.getItem('chainpainter:sym') || 'null');
+  if (v && typeof v === 'object'){ if (SYM_MODES.includes(v.mode)) SYM.mode = v.mode; if (SYM_MODES.includes(v.last) && v.last !== 'off') SYM.last = v.last; SYM.n = symSegments(v.n); SYM.guides = v.guides !== false;
+    if (typeof v.cx === 'number' && typeof v.cy === 'number'){ SYM.cx = v.cx; SYM.cy = v.cy; } }
+} catch { /* keep defaults */ }
+const saveSym = () => { try { localStorage.setItem('chainpainter:sym', JSON.stringify(SYM)); } catch { /* private mode */ } if (typeof autosave === 'function') autosave(); };
+const SYM_TOOLS = new Set(['pen', 'line', 'rect', 'ellipse', 'eraser', 'fill']);
+const symCenter = () => [SYM.cx == null ? S.w / 2 : Math.max(0, Math.min(S.w, SYM.cx)), SYM.cy == null ? S.h / 2 : Math.max(0, Math.min(S.h, SYM.cy))];
+// Placements for a stroke drawn now with the tool in hand ([] when symmetry is off).
+function currentSym(){
+  if (SYM.mode === 'off' || !SYM_TOOLS.has(S.tool)) return [];
+  const [cx, cy] = symCenter(); return symMatrices({ mode: SYM.mode, n: SYM.n, cx, cy });
+}
+const symImages = () => SYM.mode === 'off' ? 1 : symMatrices({ mode: SYM.mode, n: SYM.n, cx: 0, cy: 0 }).length + 1;
+
+// Small diagram for a mode: its axes, and one mark with every copy the mode makes of it.
+function symDiagram(mode){
+  const cfg = { mode, n: 6, cx: 17, cy: 17 }, mark = 'M21 6q5 2 4 7';
+  const ax = symGuides(cfg).map(g => { const dx = Math.cos(g.a) * 15, dy = Math.sin(g.a) * 15; return `<path class="ax" d="M${g.ray ? 17 : 17 - dx} ${g.ray ? 17 : 17 - dy}L${17 + dx} ${17 + dy}"/>`; }).join('');
+  const marks = [null, ...symMatrices(cfg)].map(m => `<path class="mk" d="${mark}"${m ? ` transform="${svgTransform(m)}"` : ''}/>`).join('');
+  return `<svg viewBox="0 0 34 34" aria-hidden="true">${mode === 'off' ? '<path class="ax" d="M6 6l22 22"/><circle class="ax" cx="17" cy="17" r="11"/>' : ax + marks}</svg>`;
+}
+const SYM_SHORT = { off: 'Off', h: 'Mirror ↔', v: 'Mirror ↕', quad: 'Four-way', diag: 'Diagonal', radial: 'Radial', kaleido: 'Kaleido' };
+function renderSym(){
+  const box = $('symModes');
+  if (!box.children.length){
+    for (const m of SYM_MODES){
+      const b = document.createElement('button'); b.className = 'symmode'; b.dataset.mode = m; b.setAttribute('role', 'radio'); b.title = SYM_LABEL[m];
+      b.innerHTML = symDiagram(m) + '<span></span>'; b.lastChild.textContent = SYM_SHORT[m];
+      b.addEventListener('click', () => setSym(m));
+      box.appendChild(b);
+    }
+  }
+  box.querySelectorAll('.symmode').forEach(b => b.setAttribute('aria-checked', String(b.dataset.mode === SYM.mode)));
+  const seg = SYM.mode === 'radial' || SYM.mode === 'kaleido';
+  $('symNRow').style.display = seg ? '' : 'none'; $('symN').value = SYM.n; $('symNOut').value = SYM.n;
+  $('symGuides').setAttribute('aria-pressed', String(SYM.guides));
+  $('symBtn').setAttribute('aria-pressed', String(SYM.mode !== 'off'));
+  const [cx, cy] = symCenter(), centred = SYM.cx == null;
+  $('symReset').disabled = centred;
+  $('symHint').textContent = SYM.mode === 'off' ? 'Pick a mode. Strokes then draw as ' + 'mirrored or rotated copies, stored once.'
+    : SYM_LABEL[SYM.mode] + ': ' + symImages() + ' images per stroke. Centre ' + (centred ? 'in the middle' : 'at ' + Math.round(cx) + ', ' + Math.round(cy)) + '. Drag the round handle on the canvas to move it.';
+}
+function setSym(mode){
+  SYM.mode = SYM_MODES.includes(mode) ? mode : 'off'; if (SYM.mode !== 'off') SYM.last = SYM.mode;
+  saveSym(); renderSym(); requestDraw();
+}
+function openSymPop(open){
+  const pop = $('symPop'); pop.hidden = !open; $('symBtn').setAttribute('aria-expanded', String(open));
+  if (open){ renderSym(); const cur = pop.querySelector('.symmode[aria-checked="true"]'); if (cur) cur.focus({ preventScroll: true }); }
+}
+$('symBtn').addEventListener('click', () => openSymPop($('symPop').hidden));
+$('symClose').addEventListener('click', () => { openSymPop(false); $('symBtn').focus(); });
+$('symN').addEventListener('input', e => { SYM.n = symSegments(+e.target.value); saveSym(); renderSym(); requestDraw(); });
+$('symGuides').addEventListener('click', () => { SYM.guides = !SYM.guides; saveSym(); renderSym(); requestDraw(); });
+$('symReset').addEventListener('click', () => { SYM.cx = SYM.cy = null; saveSym(); renderSym(); requestDraw(); });
+// Click or tap outside closes the popover without swallowing the click (so the first stroke still draws).
+document.addEventListener('pointerdown', e => { const pop = $('symPop'); if (!pop.hidden && !pop.contains(e.target) && !$('symBtn').contains(e.target)) openSymPop(false); }, true);
+$('symPop').addEventListener('keydown', e => {
+  if (e.key === 'Escape'){ e.stopPropagation(); openSymPop(false); $('symBtn').focus(); return; }
+  const btns = [...$('symModes').children], i = btns.indexOf(document.activeElement);
+  if (i >= 0 && /^Arrow(Left|Right|Up|Down)$/.test(e.key)){ e.preventDefault(); e.stopPropagation(); const d = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' ? -4 : 4; const n = btns[(i + d + btns.length) % btns.length]; n.focus(); setSym(n.dataset.mode); }
 });
-cv.addEventListener('pointercancel', () => {
-  if (moving){ moving = false; if (moved[0] || moved[1]) invalidate(); }
-  drawing = false; live = null; pendingFill = null; draw();
+const toggleSym = () => { setSym(SYM.mode === 'off' ? SYM.last : 'off'); toast(SYM.mode === 'off' ? 'Symmetry off' : 'Symmetry: ' + SYM_LABEL[SYM.mode]); };
+
+// Guides: every axis through the centre, plus a round handle on the centre that can be dragged.
+const symGuidesShown = () => SYM.mode !== 'off' && SYM.guides && SYM_TOOLS.has(S.tool) && !viewing;
+overlays.push(c => {
+  if (!symGuidesShown()) return;
+  const [cx, cy] = symCenter(), u = unitPx(), R = Math.hypot(S.w, S.h);
+  c.save(); c.lineCap = 'butt';
+  for (const pass of [0, 1]){
+    c.beginPath();
+    for (const g of symGuides(SYM)){ const dx = Math.cos(g.a) * R, dy = Math.sin(g.a) * R; if (g.ray) c.moveTo(cx, cy); else c.moveTo(cx - dx, cy - dy); c.lineTo(cx + dx, cy + dy); }
+    if (pass === 0){ c.setLineDash([]); c.strokeStyle = 'rgba(255,255,255,.75)'; c.lineWidth = 3 * u; }
+    else { c.setLineDash([6 * u, 5 * u]); c.strokeStyle = '#ff5c3a'; c.lineWidth = 1.5 * u; }
+    c.stroke();
+  }
+  c.setLineDash([]); c.beginPath(); c.arc(cx, cy, 6 * u, 0, Math.PI * 2); c.fillStyle = '#fff'; c.fill(); c.strokeStyle = '#ff5c3a'; c.lineWidth = 2 * u; c.stroke();
+  c.restore();
 });
+// Pressing on the centre handle drags the centre instead of drawing. It snaps back to the middle of the canvas.
+function symKnobAct(e, p){
+  if (!symGuidesShown()) return null;
+  const [cx, cy] = symCenter(), u = unitPx(), reach = (e.pointerType === 'touch' ? 20 : 11) * u;
+  if (Math.hypot(p[0] - cx, p[1] - cy) > reach) return null;
+  const from = [SYM.cx, SYM.cy];
+  const to = q => {
+    let x = Math.round(Math.max(0, Math.min(S.w, q[0]))), y = Math.round(Math.max(0, Math.min(S.h, q[1])));
+    if (Math.abs(x - S.w / 2) < 8 * u) x = S.w / 2; if (Math.abs(y - S.h / 2) < 8 * u) y = S.h / 2;
+    if (x === S.w / 2 && y === S.h / 2){ SYM.cx = SYM.cy = null; } else { SYM.cx = x; SYM.cy = y; }
+    requestDraw();
+  };
+  return { move: (ev, q) => to(q), up: (ev, q) => { to(q); saveSym(); if (!$('symPop').hidden) renderSym(); }, cancel: () => { [SYM.cx, SYM.cy] = from; requestDraw(); } };
+}
+renderSym();
 // ---------- in-page dialogs (styled to match the app; also work where native confirm/prompt are blocked) ----------
 function dialog(msg, withInput, def){
   return new Promise(res => {
@@ -1625,7 +1823,7 @@ function copyDialog(text, label){
 function showHelp(){
   const groups = [
     ['Tools', [['P', 'Pencil'], ['L', 'Line'], ['R', 'Rectangle'], ['O', 'Ellipse'], ['E', 'Eraser'], ['G', 'Fill bucket'], ['V', 'Move layer']]],
-    ['Drawing', [['[  ]', 'Brush size'], ['Pinch / Ctrl+scroll', 'Zoom the canvas'], ['Ctrl/⌘ Z', 'Undo'], ['Shift Ctrl/⌘ Z', 'Redo'], ['Arrows', 'Nudge layer (Move tool)'], ['Shift Arrows', 'Nudge 10 px']]],
+    ['Drawing', [['[  ]', 'Brush size'], ['Y', 'Symmetry on / off'], ['Pinch / Ctrl+scroll', 'Zoom the canvas'], ['Ctrl/⌘ Z', 'Undo'], ['Shift Ctrl/⌘ Z', 'Redo'], ['Arrows', 'Nudge layer (Move tool)'], ['Shift Arrows', 'Nudge 10 px']]],
     ['Frames', [[', .', 'Previous / next frame (frame-by-frame)']]],
     ['App', [['Space', 'Play / pause'], ['Ctrl/⌘ S', 'Save project'], ['F', 'Full screen'], ['?', 'This list']]],
   ];
@@ -1651,10 +1849,12 @@ $('help').addEventListener('click', showHelp);
 }
 const askText = (msg, def) => dialog(msg, true, def);
 // ---------- tool controls ----------
-document.querySelectorAll('.tool').forEach(b => b.addEventListener('click', () => {
-  document.querySelectorAll('.tool').forEach(x => x.setAttribute('aria-pressed', 'false'));
-  b.setAttribute('aria-pressed', 'true'); S.tool = b.dataset.tool; cv.dataset.tool = S.tool;
-}));
+function setTool(t){
+  const b = document.querySelector('.tool[data-tool="' + t + '"]'); if (!b) return;
+  document.querySelectorAll('.tool[data-tool]').forEach(x => x.setAttribute('aria-pressed', 'false'));
+  b.setAttribute('aria-pressed', 'true'); S.tool = t; cv.dataset.tool = t; requestDraw();
+}
+document.querySelectorAll('.tool[data-tool]').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool)));
 const pal = $('palette');
 // Colours the user added with the + swatch; kept in this browser.
 let CUSTOM = []; try { CUSTOM = JSON.parse(localStorage.getItem('chainpainter:swatches') || '[]').filter(c => /^#[0-9a-f]{6}$/i.test(c)); } catch {}
@@ -1857,7 +2057,8 @@ window.addEventListener('keydown', e => {
   }
   const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
   const HOT = { p: 'pen', l: 'line', r: 'rect', o: 'ellipse', e: 'eraser', g: 'fill', v: 'move' };
-  if (plain && HOT[e.key.toLowerCase()]){ e.preventDefault(); document.querySelector(`.tool[data-tool="${HOT[e.key.toLowerCase()]}"]`).click(); return; }
+  if (plain && HOT[e.key.toLowerCase()]){ e.preventDefault(); setTool(HOT[e.key.toLowerCase()]); return; }
+  if (plain && e.key.toLowerCase() === 'y'){ e.preventDefault(); toggleSym(); return; }
   if (plain && (e.key === '[' || e.key === ']')){ e.preventDefault(); S.size = Math.max(1, Math.min(40, S.size + (e.key === ']' ? 1 : -1))); $('size').value = S.size; $('sizeOut').value = S.size; return; }
   if (plain && e.key === ' ' && e.target.tagName !== 'BUTTON'){ e.preventDefault(); $('play').click(); return; }
   if (plain && e.key === '?'){ e.preventDefault(); showHelp(); return; }

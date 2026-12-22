@@ -51,6 +51,24 @@ button,.tool{
 button:active,.tool:active{transform:translateY(3px);box-shadow:none}
 button:focus-visible,.tool:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:1px}
 .tool[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:#8a2812}
+.tbtn[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:#8a2812}
+.tbtn svg{width:18px;height:18px;display:block;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tools{position:relative}
+/* Popover anchored under the toolbar (symmetry settings, and other compact option panels). */
+.pop{position:absolute;left:-2px;right:-2px;top:calc(100% + 4px);z-index:8;background:var(--chrome);color:var(--ink);border:2px solid var(--chrome-edge);box-shadow:4px 4px 0 var(--desk-deep);padding:8px;display:flex;flex-direction:column;gap:8px}
+.pop[hidden]{display:none}
+.pop-h{display:flex;align-items:center;justify-content:space-between;font-size:13px}
+.pop-hint{font-size:12px;color:var(--muted);margin:0}
+.pop .row{display:flex;gap:6px;flex-wrap:wrap}
+.pop .small[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:#8a2812}
+.symmodes{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.symmode{display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 2px;font-size:11px;min-height:0;line-height:1.1}
+.symmode svg{width:34px;height:34px;display:block;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.symmode svg .ax{stroke:var(--muted);stroke-width:1;stroke-dasharray:2 2}
+.symmode svg .mk{stroke:var(--accent);stroke-width:2.2}
+.symmode[aria-checked="true"]{background:var(--accent);color:#fff;border-color:#8a2812}
+.symmode[aria-checked="true"] svg .ax{stroke:#ffd9d0}
+.symmode[aria-checked="true"] svg .mk{stroke:#fff}
 .icon{padding:3px 6px;min-height:28px}
 .icon svg{width:16px;height:16px;display:block;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .setups{display:flex;flex-direction:column;gap:6px;margin:10px 0 14px;max-height:60vh;overflow:auto;font-size:14px}

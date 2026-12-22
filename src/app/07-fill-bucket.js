@@ -81,6 +81,7 @@ function bucketAt(p){
   const st = { color: S.color, size: 2, fill: true, pts: loops[0], closed: true, sharp: true, j: newSeed() };
   if (S.anim && !allFrames) st.f = S.cur;
   if (loops.length > 1) st.holes = loops.slice(1);
+  const mats = currentSym(); if (mats.length) st.sym = mats;
   // Fills sit beneath this layer's strokes, above its earlier fills.
   const first = L.strokes.findIndex(s => !s.fill), at = first < 0 ? L.strokes.length : first;
   L.strokes.splice(at, 0, st);

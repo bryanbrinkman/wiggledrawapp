@@ -66,7 +66,8 @@ window.addEventListener('keydown', e => {
   }
   const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
   const HOT = { p: 'pen', l: 'line', r: 'rect', o: 'ellipse', e: 'eraser', g: 'fill', v: 'move' };
-  if (plain && HOT[e.key.toLowerCase()]){ e.preventDefault(); document.querySelector(`.tool[data-tool="${HOT[e.key.toLowerCase()]}"]`).click(); return; }
+  if (plain && HOT[e.key.toLowerCase()]){ e.preventDefault(); setTool(HOT[e.key.toLowerCase()]); return; }
+  if (plain && e.key.toLowerCase() === 'y'){ e.preventDefault(); toggleSym(); return; }
   if (plain && (e.key === '[' || e.key === ']')){ e.preventDefault(); S.size = Math.max(1, Math.min(40, S.size + (e.key === ']' ? 1 : -1))); $('size').value = S.size; $('sizeOut').value = S.size; return; }
   if (plain && e.key === ' ' && e.target.tagName !== 'BUTTON'){ e.preventDefault(); $('play').click(); return; }
   if (plain && e.key === '?'){ e.preventDefault(); showHelp(); return; }

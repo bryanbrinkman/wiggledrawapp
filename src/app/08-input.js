@@ -1,5 +1,4 @@
 // ---------- input ----------
-let drawing = false, start = null, raw = [], moving = false, moved = [0, 0];
 function pos(e){
   const r = cv.getBoundingClientRect();
   return [ (e.clientX - r.left) * S.w / r.width, (e.clientY - r.top) * S.h / r.height ];
@@ -21,10 +20,10 @@ function zoomAt(cx, cy, z){   // zoom while keeping the canvas point under clien
 let sharpT = 0;
 const sharpen = () => { clearTimeout(sharpT); sharpT = setTimeout(fitCanvas, 160); };   // once the gesture settles, re-render at the new zoom
 $('zoomReset').addEventListener('click', () => { view.z = 1; view.x = view.y = 0; fitCanvas(); });
-const touches = new Map(); let pinch = null, pendingFill = null;
+const touches = new Map(); let pinch = null;
 function abortStroke(){   // a second finger landed: whatever the first finger began was not a stroke
-  if (moving){ translateLayer(layer(), -moved[0], -moved[1], moveFrame()); moving = false; }
-  drawing = false; live = null; pendingFill = null; draw();
+  if (act){ const a = act; act = null; if (a.cancel) a.cancel(); }
+  live = null; draw();
 }
 // Registered before the drawing handlers so a pinch can swallow its own events.
 cv.addEventListener('pointerdown', e => {
@@ -58,45 +57,54 @@ cv.parentElement.addEventListener('wheel', e => {
   else if (view.z > 1){ e.preventDefault(); view.x -= e.deltaX; view.y -= e.deltaY; applyView(); }   // zoomed in: the wheel pans
 }, { passive: false });
 
-cv.addEventListener('pointerdown', e => {
-  if (viewing) return;
-  if (!layer().visible){ toast('This layer is hidden'); return; }
+// One pointer drives one action at a time. pointerdown picks the action for the tool in hand; the action object
+// says what moving, lifting and cancelling mean. A second finger cancels it (see abortStroke above).
+let act = null;
+function pickAct(e, p){
+  const knob = symKnobAct(e, p); if (knob) return knob;
+  const L = layer();
+  if (!L.visible){ toast('This layer is hidden'); return null; }
   if (S.tool === 'move'){
-    if (!layer().strokes.length){ toast('Nothing on this layer to move'); return; }
-    e.preventDefault(); cv.setPointerCapture(e.pointerId); moving = true; start = pos(e); moved = [0, 0]; return;
+    if (!L.strokes.length){ toast('Nothing on this layer to move'); return null; }
+    return moveLayerAct(p);
   }
-  if (budgetBytes() > LIMIT()){ e.preventDefault(); flashCanvas(); toast(FULL_MSG); return; }
-  if (S.tool === 'fill'){ e.preventDefault(); if (e.pointerType === 'touch') pendingFill = { id: e.pointerId, p: pos(e) }; else bucketAt(pos(e)); return; }
-  e.preventDefault(); cv.setPointerCapture(e.pointerId);
-  drawing = true; start = pos(e); raw = [start];
-  live = { color: S.color, size: S.size, pts: [start], closed: false, sharp: false, j: newSeed() };
-  if (S.tool === 'eraser') live.erase = true;
-  if (S.anim && !allFrames) live.f = S.cur;
-  draw();
-});
-function applyMove(p){
-  if (S.tool === 'pen' || S.tool === 'eraser'){ raw.push(p); live.pts = simplify(raw, SIMPLIFY_EPS); }
-  else { const s = shapePts(S.tool, start, p); live.pts = s.pts; live.closed = s.closed; live.sharp = !!s.sharp; }
+  if (budgetBytes() > LIMIT()){ flashCanvas(); toast(FULL_MSG); return null; }
+  if (S.tool === 'fill') return e.pointerType === 'touch' ? { up: () => bucketAt(p) } : (bucketAt(p), null);   // on touch, wait for the lift so a pinch never fills
+  return drawAct(p);
 }
-function dragMove(e){
-  const p = pos(e), dx = Math.round(p[0] - start[0]) - moved[0], dy = Math.round(p[1] - start[1]) - moved[1];
-  if (dx || dy){ translateLayer(layer(), dx, dy, moveFrame()); moved[0] += dx; moved[1] += dy; requestDraw(); }
+function moveLayerAct(start){
+  const before = L => L.strokes, L = layer(), orig = before(L); let dx = 0, dy = 0;
+  const to = p => { const nx = Math.round(p[0] - start[0]), ny = Math.round(p[1] - start[1]); if (nx === dx && ny === dy) return; L.strokes = orig; translateLayer(L, nx, ny, moveFrame()); dx = nx; dy = ny; requestDraw(); };
+  return { move: (e, p) => to(p), up: (e, p) => { to(p); if (dx || dy) invalidate(); draw(); }, cancel: () => { L.strokes = orig; draw(); } };
 }
-cv.addEventListener('pointermove', e => {
-  if (moving){ dragMove(e); return; }
-  if (!drawing) return; applyMove(pos(e)); requestDraw();   // repainted on the next display frame, not once per event
+function drawAct(start){
+  const tool = S.tool, raw = [start];
+  const st = live = { color: S.color, size: S.size, pts: [start], closed: false, sharp: false, j: newSeed() };
+  if (tool === 'eraser') st.erase = true;
+  if (S.anim && !allFrames) st.f = S.cur;
+  const mats = currentSym(); if (mats.length) st.sym = mats;   // mirrored copies show while drawing and are stored as one stroke
+  const apply = p => {
+    if (tool === 'pen' || tool === 'eraser'){ raw.push(p); st.pts = simplify(raw, SIMPLIFY_EPS); }
+    else { const s = shapePts(tool, start, p); st.pts = s.pts; st.closed = s.closed; st.sharp = !!s.sharp; }
+  };
+  requestDraw();
+  return {
+    move: (e, p) => { apply(p); requestDraw(); },   // repainted on the next display frame, not once per event
+    up: (e, p) => {
+      apply(p); st.pts = st.pts.map(([x, y]) => [Math.round(x), Math.round(y)]);
+      const L = layer(); L.strokes.push(st); live = null;
+      if (budgetBytes() > LIMIT()){ L.strokes.pop(); flashCanvas(); toast('That stroke would go over 96 KB. ' + FULL_HINT); return; }
+      invalidate(); draw();
+    },
+    cancel: () => { live = null; draw(); },
+  };
+}
+cv.addEventListener('pointerdown', e => {
+  if (viewing || act) return;
+  const a = pickAct(e, pos(e)); if (!a) return;
+  e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch { /* synthetic pointers cannot be captured */ }
+  a.id = e.pointerId; act = a;
 });
-cv.addEventListener('pointerup', e => {
-  if (pendingFill && pendingFill.id === e.pointerId){ const f = pendingFill; pendingFill = null; bucketAt(f.p); return; }
-  if (moving){ dragMove(e); moving = false; if (moved[0] || moved[1]) invalidate(); draw(); return; }
-  if (!drawing) return; drawing = false;
-  applyMove(pos(e));
-  live.pts = live.pts.map(([x, y]) => [Math.round(x), Math.round(y)]);
-  const L = layer(); L.strokes.push(live); live = null; touch();
-  if (budgetBytes() > LIMIT()){ L.strokes.pop(); touch(); flashCanvas(); toast('That stroke would go over 96 KB. ' + FULL_HINT); return; }
-  invalidate(); draw();
-});
-cv.addEventListener('pointercancel', () => {
-  if (moving){ moving = false; if (moved[0] || moved[1]) invalidate(); }
-  drawing = false; live = null; pendingFill = null; draw();
-});
+cv.addEventListener('pointermove', e => { if (act && act.id === e.pointerId && act.move) act.move(e, pos(e)); });
+cv.addEventListener('pointerup', e => { if (!act || act.id !== e.pointerId) return; const a = act; act = null; if (a.up) a.up(e, pos(e)); });
+cv.addEventListener('pointercancel', e => { if (!act || act.id !== e.pointerId) return; const a = act; act = null; if (a.cancel) a.cancel(); });
