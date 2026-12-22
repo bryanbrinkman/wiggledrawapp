@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gallery · ChainPainter</title>
+<meta name="description" content="Artworks drawn with ChainPainter and minted fully on-chain. Every piece here was checked against the chain before it was listed.">
+<link rel="canonical" href="https://www.chainpainter.app/gallery">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ChainPainter">
+<meta property="og:title" content="ChainPainter gallery">
+<meta property="og:description" content="Animated SVG drawings minted fully on-chain with ChainPainter.">
+<meta property="og:url" content="https://www.chainpainter.app/gallery">
+<meta name="twitter:card" content="summary">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/gallery/style.css">
+<script src="/gallery/app.js" defer></script>
+</head>
+<body data-page="list">
+<a class="skip" href="#grid">Skip to the artworks</a>
+<header class="top"><a class="brand" href="/">ChainPainter</a><nav aria-label="Site"><a href="/gallery" aria-current="page">Gallery</a><a class="cta" href="/">Create your own</a></nav></header>
+<main class="wall">
+<div class="lead">
+  <h1>Gallery</h1>
+  <p class="sub">Drawn with ChainPainter, minted fully on-chain. <span id="stats" class="stats" aria-live="polite"></span></p>
+</div>
+<form class="filters" id="filters" role="search" aria-label="Browse the gallery">
+  <label class="f grow"><span>Search</span><input type="search" id="q" name="q" maxlength="60" placeholder="Title, artist or wallet" autocomplete="off" spellcheck="false"></label>
+  <label class="f"><span>Show</span><select id="sort" name="sort"><option value="recent">Recently minted</option><option value="oldest">Oldest first</option><option value="featured">Featured</option><option value="random">Random</option></select></label>
+  <label class="f"><span>Network</span><select id="chain" name="chain"><option value="">All networks</option></select></label>
+  <label class="f"><span>Platform</span><select id="platform" name="platform"><option value="">All platforms</option><option value="abx">ABX</option></select></label>
+  <button type="button" id="shuffle" hidden>Shuffle</button>
+  <label class="motion"><input type="checkbox" id="still"> Pause animations</label>
+</form>
+<p class="count" id="count" role="status" aria-live="polite"></p>
+<ul class="grid" id="grid" aria-label="Artworks"></ul>
+<div class="state" id="state" hidden></div>
+<p class="more"><button type="button" id="more" hidden>Load more</button></p>
+<div id="sentinel" aria-hidden="true"></div>
+<section class="admin" id="admin" hidden aria-label="Moderation"></section>
+</main>
+<footer class="foot">Each artwork was read from the chain and checked before it was listed. <a href="/">Open the editor</a></footer>
+</body>
+</html>
