@@ -4,8 +4,7 @@ import { createHash } from 'node:crypto';
 import { TRANSFER_TOPIC, ZERO_TOPIC, topicOfAddress, word } from '../api/_lib/chain.js';
 import { namehash } from '../api/_lib/keccak.js';
 import { buildSVG } from '../src/lib/svg.js';
-import { framePaths } from '../src/lib/path.js';
-import { cleanProject, layerAmp } from '../src/lib/doc.js';
+import { cleanProject } from '../src/lib/doc.js';
 
 export const sha256 = s => createHash('sha256').update(s, 'utf8').digest('hex');
 export const hex = n => '0x' + BigInt(n).toString(16);
@@ -17,7 +16,7 @@ export function projectDoc(seed = 1, extra = {}){
   return cleanProject({ app: 'chainpainter', v: 3, name: 'p' + seed, desc: '', w: 512, h: 512, bg: '#fbfaf3', amp: 2, fps: 8, frames: 3, seed, layers: [{ name: 'Layer 1', visible: true,
     strokes: [{ color: '#161616', size: 6, j: seed * 10 + 1, pts: [[100 + seed, 100], [200, 180 + seed], [300, 140], [380, 300]] }, { color: '#ff2a2a', size: 4, j: seed * 10 + 2, pts: [[60, 400], [250, 380 + seed], [440, 420]] }] }], ...extra });
 }
-export const exportOf = doc => buildSVG(doc, (st, L) => framePaths(st, st.j, layerAmp(L, doc), doc.seed, doc.frames));
+export const exportOf = doc => buildSVG(doc);
 
 export function mockChain(){
   const c = { head: 1000, receipts: new Map(), tokens: new Map(), logs: [], owners: new Map(), ens: new Map(), calls: [], down: false, noLogs: false, nonce: 0 };

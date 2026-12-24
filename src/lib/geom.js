@@ -1,3 +1,4 @@
+import { scaleLook, lookReach } from './style.js';
 // 2D affine helpers. A matrix is [a, b, c, d, e, f] in SVG order: x' = a·x + c·y + e, y' = b·x + d·y + f.
 export const M_ID = [1, 0, 0, 1, 0, 0];
 export const mMul = (m, n) => [   // m ∘ n: apply n first, then m
@@ -91,7 +92,7 @@ export function pointInRing(p, ring){
 }
 function hitSource(st, p, tol){
   if (st.fill){ let n = pointInRing(p, st.pts) ? 1 : 0; if (st.holes) for (const h of st.holes) if (pointInRing(p, h)) n++; if (n % 2 === 1) return true; }
-  const reach = (st.fill ? 1 : st.size / 2) + tol, pts = st.pts, n = pts.length;
+  const reach = (st.fill ? 1 : st.size / 2 + lookReach(st)) + tol, pts = st.pts, n = pts.length;
   if (n === 1) return Math.hypot(p[0] - pts[0][0], p[1] - pts[0][1]) <= reach;
   for (let i = 0; i + 1 < n; i++) if (distToSegment(p, pts[i], pts[i + 1]) <= reach) return true;
   return !!(st.closed || st.fill) && distToSegment(p, pts[n - 1], pts[0]) <= reach;
@@ -129,7 +130,7 @@ export function transformStroke(st, T){
   if (st.sym && st.sym.length) out.sym = st.sym.map(m => mRound(mConj(T, m)));
   const k = mScaleFactor(T);
   if (!st.fill && Math.abs(k - 1) > 1e-9) out.size = Math.max(1, Math.round(st.size * k * 2) / 2);
-  return out;
+  return scaleLook(out, k);
 }
 // Turns one symmetric stroke into independent strokes, one per copy. Each keeps a distinct wobble seed.
 export function expandSym(st){

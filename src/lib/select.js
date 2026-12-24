@@ -4,6 +4,7 @@
 // change come back as the very same array.
 import { mTranslate, mIsSimilarity, mIsIdentity, strokeBBox, hitStroke, strokeTouchesPoly, transformStroke, expandSym } from './geom.js';
 import { cleanStroke } from './doc.js';
+import { withLook, lookOf, LOOK_KEYS } from './style.js';
 
 // f == null means "whatever frame": every stroke counts. Otherwise only strokes that show on frame f.
 const shown = (st, f) => f == null || st.f === undefined || st.f === f;
@@ -117,6 +118,34 @@ export function groupSelection(layers, sel, on){
   });
   return { layers: out, sel: next };
 }
+
+// ----- appearance -----
+// Changes how the selected strokes look without touching their points. patch: { field: value }, where undefined
+// puts a field back to its default (see withLook). linked: also change the same elements on other frames.
+// Each stroke keeps only what applies to its own kind, so one patch can be given to lines, fills and erasers alike.
+export function restyleSelection(layers, sel, patch, { linked = false } = {}){
+  const targets = new Set(sel);
+  if (linked){
+    const ks = new Set(); for (const st of sel) if (st.k) ks.add(st.k);
+    if (ks.size) for (const L of layers) if (!L.locked) for (const st of L.strokes) if (st.k && ks.has(st.k)) targets.add(st);
+  }
+  const next = new Set(), same = (a, b) => a.color === b.color && a.size === b.size && LOOK_KEYS.every(k => a[k] === b[k]);
+  const out = rebuild(layers, st => {
+    if (!targets.has(st)) return st;
+    const c = withLook(st, patch), r = same(c, st) ? st : c;
+    if (sel.has(st)) next.add(r);
+    return r === st ? st : [r];
+  });
+  return { layers: out, sel: next };
+}
+// The whole look of `from` (colour, width and every look setting), as a patch for restyleSelection.
+export function lookPatch(from){
+  const patch = { color: from.color, size: from.size }, look = lookOf(from);
+  for (const k of LOOK_KEYS) patch[k] = look[k];
+  return patch;
+}
+// A patch that puts every look setting back to its default. Colour and width stay.
+export const resetPatch = () => Object.fromEntries(LOOK_KEYS.map(k => [k, undefined]));
 
 // ----- clipboard -----
 export const CLIP_TAG = 'chainpainter-clip';

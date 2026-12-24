@@ -4,7 +4,7 @@
 // changed once they are in a layer (an edit makes a new object), so two states that both contain a stroke hold the
 // same object, and a layer that did not change between two states holds the same strokes array. One step therefore
 // costs one array of references for each layer that changed, not a copy of the drawing.
-const KEYS = ['w', 'h', 'bg', 'amp', 'fps', 'frames', 'anim'];
+const KEYS = ['w', 'h', 'bg', 'amp', 'fps', 'frames', 'anim', 'hold', 'loop'];   // hold is an array that is replaced, never edited
 const LAYER_KEYS = ['name', 'visible', 'locked', 'amp', 'glitch', 'opacity'];
 const sameRefs = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 

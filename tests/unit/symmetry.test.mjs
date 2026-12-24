@@ -3,13 +3,12 @@ import assert from 'node:assert/strict';
 import { symMatrices, symGuides, symPlan, SYM_MODES } from '../../src/lib/symmetry.js';
 import { mApply, mMul, mInv, mIsIsometry, mIsIdentity, mDet, mRotate, mReflect, mTranslate, mScale, mConj, svgTransform, transformStroke, expandSym, copiesOf, strokeBBox, hitStroke, strokeTouchesPoly, mRound, M_ID } from '../../src/lib/geom.js';
 import { buildSVG, symRuns } from '../../src/lib/svg.js';
-import { framePaths } from '../../src/lib/path.js';
-import { cleanProject, layerAmp } from '../../src/lib/doc.js';
+import { cleanProject } from '../../src/lib/doc.js';
 
 const near = (a, b, eps = 1e-6) => assert.ok(a.every((v, i) => Math.abs(v - b[i]) <= eps), `${a} ≈ ${b}`);
 const C = { cx: 256, cy: 256 };
 const images = (cfg, p) => [p, ...symMatrices(cfg).map(m => mApply(m, p))];
-const exportDoc = doc => buildSVG(doc, (st, L) => framePaths(st, st.j, layerAmp(L, doc), doc.seed, doc.frames));
+const exportDoc = doc => buildSVG(doc);
 // parse a transform string back into a matrix, to check svgTransform() round-trips
 function parseTransform(s){
   const m = /^(\w+)\(([^)]*)\)$/.exec(s), v = m[2].trim().split(/[ ,]+/).map(Number);

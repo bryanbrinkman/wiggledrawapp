@@ -6,17 +6,25 @@
 // kaleidoscope stroke costs its path data once plus a handful of references shared by the whole run of strokes.
 // Eraser strokes cut only what was drawn before them on their layer: each run of eraser strokes becomes a <mask>
 // around everything the layer held up to that point, which is exactly what the canvas does.
-import { inFrame, layerAmp, layerAlpha, alphaAttr } from './doc.js';
+//
+// Stroke styles and motion add nothing to that scheme. A style is geometry plus a few plain attributes on the
+// path (opacity, dashes, line ends), and motion is the same stroke drawn differently on each frame, so the frame
+// switch stays the only animation in the file. Frame holds and the loop modes only change that switch's timing.
+import { inFrame, layerAlpha, alphaAttr, strokeAmp } from './doc.js';
 import { kindOf } from './path.js';
 import { symKey, svgTransform } from './geom.js';
 import { glitchBands, glitchFrame } from './glitch.js';
 import { symPlan } from './symmetry.js';
+import { strokeFrames } from './style.js';
+import { playSeq, seqTicks } from './timeline.js';
 
 // Does the piece move? Only layers that are visible and have something painted count.
 export function isAnimated(doc){
   if (doc.frames < 2) return false;
-  return doc.layers.some(L => L.visible && L.strokes.some(st => !st.erase) && (layerAmp(L, doc) > 0 || L.glitch || L.strokes.some(st => st.f !== undefined)));
+  return doc.layers.some(L => L.visible && L.strokes.some(st => !st.erase) && (L.glitch || L.strokes.some(st => st.f !== undefined || !!st.mo || strokeAmp(st, L, doc) > 0)));
 }
+// What to paint for a stroke on every frame, computed from the document (the editor passes a cached version instead).
+export const partsFor = doc => (st, L) => strokeFrames(st, strokeAmp(st, L, doc), doc.seed, doc.frames);
 // A layer's strokes on frame f, split into alternating paint / erase blocks in drawing order.
 export function layerBlocks(strokes, f){
   const blocks = [];
@@ -37,32 +45,43 @@ export function symRuns(items){
   }
   return out;
 }
-function colourRuns(items, colored){   // items: [{ st, d }]
+const partAttrs = p => (p.o !== undefined && p.o < 1 ? ` opacity="${alphaAttr(p.o)}"` : '') + (p.dash ? ` stroke-dasharray="${p.dash}"` : '')
+  + (p.off ? ` stroke-dashoffset="${p.off}"` : '') + (p.cap ? ` stroke-linecap="${p.cap}"` : '') + (p.join ? ` stroke-linejoin="${p.join}"` : '');
+function colourRuns(items, colored, echoId){   // items: [{ st, parts }]
   let out = '', cur = null;
-  for (const { st, d } of items){
-    const kind = kindOf(st), key = kind ? kind + st.color : (colored ? st.color : '') + '|' + st.size;
+  for (const { parts } of items) for (const p of parts){
+    const key = p.k ? p.k + p.c : (colored ? p.c : '') + '|' + p.w;
     if (key !== cur){
       if (cur !== null) out += '</g>';
-      out += kind === 'F' ? `<g fill="${st.color}" fill-rule="evenodd" stroke="${st.color}" stroke-width="2">`
-        : kind === 'P' ? `<g fill="${st.color}" stroke="${st.color}" stroke-width="2">`
-        : `<g${colored ? ` stroke="${st.color}"` : ''} stroke-width="${st.size}">`;
+      out += p.k === 'F' ? `<g fill="${p.c}" fill-rule="evenodd" stroke="${p.c}" stroke-width="2">`
+        : p.k === 'P' ? `<g fill="${p.c}" stroke="${p.c}" stroke-width="2">`
+        : `<g${colored ? ` stroke="${p.c}"` : ''} stroke-width="${p.w}">`;
       cur = key;
     }
-    out += `<path d="${d}"/>`;
+    const el = `<path d="${p.d}"${partAttrs(p)}/>`;
+    if (!p.echo){ out += el; continue; }
+    // Echo: the stroke once, and fading copies of it behind, each a reference rather than the path again.
+    const id = echoId();
+    out += p.echo.map(e => `<use href="#${id}" x="${e[0]}" y="${e[1]}" opacity="${alphaAttr(e[2])}"/>`).join('') + `<g id="${id}">${el}</g>`;
   }
   return cur === null ? '' : out + '</g>';
 }
-// pathsOf(stroke, layer) → one path string per frame. The app passes a cached version; tests can pass framePaths.
-export function buildSVG(doc, pathsOf){
+// partsOf(stroke, layer) → for each frame, the parts to paint (see strokeParts in lib/style.js). A plain path string
+// per frame is also accepted and painted as the stroke's own colour and width.
+export function buildSVG(doc, partsOf = partsFor(doc)){
   const animated = isAnimated(doc), F = animated ? doc.frames : 1;
-  const dur = (F / doc.fps).toFixed(3);
+  const seq = playSeq(doc, F), ticks = seqTicks(seq), once = doc.loop === 'once';
+  const even = seq.every(s => s.n === 1), plain = even && !once && seq.every((s, i) => s.f === i);
+  const dur = (ticks / doc.fps).toFixed(3);
   const layers = doc.layers.map((L, li) => ({ L, li })).filter(x => x.L.visible && x.L.strokes.some(st => !st.erase));
-  let defs = '', body = '', ids = 0;
+  let defs = '', body = '', ids = 0, echoes = 0;
   const usedBands = new Set();   // "layer:band" clip paths the glitch slices reference
-  const emit = (items, colored) => {   // items: [{ st, d }] in paint order
+  const echoId = () => 'e' + (++echoes);
+  const partsAt = (st, L, f) => { const p = partsOf(st, L)[f]; return typeof p === 'string' ? [{ d: p, k: kindOf(st), w: st.size, c: st.color }] : p; };
+  const emit = (items, colored) => {   // items: [{ st, parts }] in paint order
     let out = '';
     for (const [run, mats] of symRuns(items.map(x => x.st))){
-      const part = colourRuns(items.splice(0, run.length), colored);
+      const part = colourRuns(items.splice(0, run.length), colored, echoId);
       if (!mats.length){ out += part; continue; }
       let id = 's' + (++ids), single = part.indexOf('<g', 1) < 0;   // one colour group: the id goes straight on it
       let cur = single ? `<g id="${id}"` + part.slice(2) : `<g id="${id}">${part}</g>`;
@@ -79,7 +98,7 @@ export function buildSVG(doc, pathsOf){
     let frame = '', pending = [];
     const flush = () => { frame += emit(pending, true); pending = []; };
     layers.forEach(({ L, li }) => {
-      const blocks = layerBlocks(L.strokes, f), withD = b => b.items.map(st => ({ st, d: pathsOf(st, L)[f] }));
+      const blocks = layerBlocks(L.strokes, f), withD = b => b.items.map(st => ({ st, parts: partsAt(st, L, f) }));
       const hasPaint = blocks.some(b => !b.erase), glitch = L.glitch && hasPaint, alpha = layerAlpha(L);
       const erasing = blocks.some((b, i) => b.erase && i > 0);   // an eraser with something before it to cut
       if (!hasPaint) return;
@@ -104,8 +123,10 @@ export function buildSVG(doc, pathsOf){
     });
     flush();
     if (animated){
-      const vis = Array.from({ length: F }, (_, k) => k === f ? 'inline' : 'none').join(';');
-      body += `<g${f ? ' display="none"' : ''}><animate attributeName="display" values="${vis}" dur="${dur}s" calcMode="discrete" repeatCount="indefinite"/>${frame}</g>`;
+      // One switch per frame: which steps of the playing order show it. Steps of different lengths add keyTimes.
+      const vis = (plain ? Array.from({ length: F }, (_, k) => k === f) : seq.map(s => s.f === f)).map(on => on ? 'inline' : 'none').join(';');
+      let at = 0; const times = even ? '' : ` keyTimes="${seq.map(s => { const t = at / ticks; at += s.n; return String(+t.toFixed(4)); }).join(';')}"`;
+      body += `<g${seq[0].f !== f ? ' display="none"' : ''}><animate attributeName="display" values="${vis}"${times} dur="${dur}s" calcMode="discrete" repeatCount="${once ? '1" fill="freeze' : 'indefinite'}"/>${frame}</g>`;
     } else body += frame;
   }
   if (usedBands.size){

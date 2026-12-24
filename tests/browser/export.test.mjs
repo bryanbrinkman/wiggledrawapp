@@ -23,7 +23,7 @@ test('SVG, PNG, GIF and project downloads', async () => {
     assert.equal(gif.bytes.readUInt16LE(6), 1024); assert.ok(gif.bytes.includes(Buffer.from('NETSCAPE2.0')), 'animated GIF loops');
     const proj = await download(page, async () => { await page.click('#saveProj'); await page.click('#dlgOk'); });
     const doc = JSON.parse(proj.bytes.toString());
-    assert.equal(doc.app, 'chainpainter'); assert.equal(doc.v, 3); assert.equal(doc.layers[0].strokes.length, 2);
+    assert.equal(doc.app, 'chainpainter'); assert.equal(doc.v, 4); assert.equal(doc.layers[0].strokes.length, 2);
     assert.ok(Number.isInteger(doc.layers[0].strokes[0].j), 'strokes carry a stable wobble seed');
     assert.deepEqual(page.errors, []);
   } finally { await page.closeAll(); }

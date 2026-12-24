@@ -6,14 +6,12 @@ import { join } from 'node:path';
 import { sanitizeSVG, SVG_MAX_BYTES } from '../../api/_lib/sanitize.js';
 import { keccakHex, namehash } from '../../api/_lib/keccak.js';
 import { buildSVG } from '../../src/lib/svg.js';
-import { framePaths } from '../../src/lib/path.js';
 import { cleanProject } from '../../src/lib/doc.js';
 import { symMatrices } from '../../src/lib/symmetry.js';
 import { ROOT } from '../helpers.mjs';
 
 const dir = join(ROOT, 'tests/fixtures'), goldens = readdirSync(dir).filter(f => /^golden-.*\.svg$/.test(f));
-const layerAmp = (L, d) => L.amp === undefined ? d.amp : L.amp;
-const exportOf = doc => { const d = cleanProject(doc); return buildSVG(d, (st, L) => framePaths(st, st.j, layerAmp(L, d), d.seed, d.frames)); };
+const exportOf = doc => buildSVG(cleanProject(doc));
 const BASE = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect width="512" height="512" fill="#fbfaf3"/>';
 const wrap = inner => BASE + inner + '</svg>';
 

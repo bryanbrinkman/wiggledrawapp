@@ -33,7 +33,8 @@ export function lzwEncode(indices, minCodeSize, push){
   push(0);
 }
 // frames: [{ data: Uint8ClampedArray (RGBA), width, height }], all the same size. fps sets the frame delay.
-export function encodeGIF(frames, fps){
+// ticks: how many 1/fps steps each frame stays up (default 1 each). once: play through a single time.
+export function encodeGIF(frames, fps, { ticks = null, once = false } = {}){
   const F = frames.length, W = frames[0].width, H = frames[0].height;
   const samples = []; const step = Math.max(1, Math.floor((W * H * F) / 40000));
   for (const fr of frames) for (let i = 0; i < fr.data.length; i += 4 * step){ samples.push(fr.data[i], fr.data[i + 1], fr.data[i + 2]); }
@@ -44,15 +45,15 @@ export function encodeGIF(frames, fps){
   for (const c of 'GIF89a') push(c.charCodeAt(0));
   u16(W); u16(H); push(0xF7); push(0); push(0);
   for (const c of pal){ push(c[0]); push(c[1]); push(c[2]); }
-  if (F > 1){ push(0x21); push(0xFF); push(11); for (const c of 'NETSCAPE2.0') push(c.charCodeAt(0)); push(3); push(1); u16(0); push(0); }
-  const delay = Math.max(2, Math.round(100 / fps));
-  for (const fr of frames){
+  if (F > 1 && !once){ push(0x21); push(0xFF); push(11); for (const c of 'NETSCAPE2.0') push(c.charCodeAt(0)); push(3); push(1); u16(0); push(0); }
+  frames.forEach((fr, fi) => {
+    const delay = Math.max(2, Math.round(100 * (ticks ? ticks[fi] : 1) / fps));
     const n = W * H, ind = new Uint8Array(n), d = fr.data;
     for (let i = 0; i < n; i++) ind[i] = idx(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]);
     push(0x21); push(0xF9); push(4); push(0x04); u16(F > 1 ? delay : 0); push(0); push(0);
     push(0x2C); u16(0); u16(0); u16(W); u16(H); push(0);
     push(8); lzwEncode(ind, 8, push);
-  }
+  });
   push(0x3B);
   return Uint8Array.from(out);
 }

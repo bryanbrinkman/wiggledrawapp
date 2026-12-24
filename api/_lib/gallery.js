@@ -8,9 +8,8 @@
 // produced by this website rather than by someone reproducing its file format and its API calls by hand.
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { sanitizeSVG } from './sanitize.js';
-import { cleanProject, layerAmp } from '../../src/lib/doc.js';
+import { cleanProject } from '../../src/lib/doc.js';
 import { buildSVG } from '../../src/lib/svg.js';
-import { framePaths } from '../../src/lib/path.js';
 import { PAST_MINTS } from './seed.js';
 import { CHAINS, isAddress, isHash, readTokenURI, parseOnchainToken, mintsIn, TRANSFER_TOPIC, ZERO_TOPIC, topicOfAddress, readNextTokenId, readOwner, checksum } from './chain.js';
 
@@ -48,7 +47,7 @@ export function sourceMatches(source, svg){
   try {
     if (typeof source !== 'string' || source.length > SOURCE_MAX) return null;
     const doc = cleanProject(JSON.parse(source));
-    return buildSVG(doc, (st, L) => framePaths(st, st.j, layerAmp(L, doc), doc.seed, doc.frames)) === svg ? doc : null;
+    return buildSVG(doc) === svg ? doc : null;
   } catch { return null; }
 }
 

@@ -29,7 +29,7 @@ test('changes are saved on their own and come back after a reload, with the brus
     await saved(page);
     assert.match(await page.$eval('#saveState', e => e.title), /Saved in this browser at /);
     const svg = await svgOf(page), recs = await stored(page);
-    assert.equal(recs.length, 1); assert.equal(recs[0].strokes, 1); assert.equal(recs[0].docV, 3); assert.equal(recs[0].v, 1);
+    assert.equal(recs.length, 1); assert.equal(recs[0].strokes, 1); assert.equal(recs[0].docV, 4); assert.equal(recs[0].v, 1);
     assert.deepEqual([recs[0].brush.color, recs[0].brush.size, recs[0].brush.sym.mode, recs[0].brush.sym.n], ['#1f6bff', 14, 'radial', 5]);
     await reload(page);
     assert.equal(await svgOf(page), svg, 'the same drawing');
@@ -44,7 +44,7 @@ test('a drawing saved by an earlier version becomes the first project', async ()
   const page = await openApp({ storage: { 'chainpainter:project': JSON.stringify(fx.erase_fill) } });
   try {
     await saved(page);
-    const recs = await stored(page); assert.equal(recs.length, 1); assert.equal(recs[0].docV, 3);
+    const recs = await stored(page); assert.equal(recs.length, 1); assert.equal(recs[0].docV, 4);
     assert.equal(await page.evaluate(() => localStorage.getItem('chainpainter:project')), null, 'the old copy is retired once the new one is stored');
     assert.equal(await strokeCount(page), fx.erase_fill.layers.reduce((n, L) => n + L.strokes.length, 0));
     await reload(page); assert.equal((await stored(page)).length, 1, 'reloading does not import it twice');
@@ -143,7 +143,7 @@ test('opening a shared link or a file never replaces a saved drawing', async () 
     // download: a v3 file with the brush that can be imported again
     const [dl] = await Promise.all([page.waitForEvent('download'), (async () => { await page.click('#saveProj'); await ok(page); })()]);
     const doc = JSON.parse(readFileSync(await dl.path(), 'utf8'));
-    assert.equal(dl.suggestedFilename(), 'from a file.chainpainter.json'); assert.equal(doc.v, 3); assert.ok(doc.brush && doc.brush.color);
+    assert.equal(dl.suggestedFilename(), 'from a file.chainpainter.json'); assert.equal(doc.v, 4); assert.ok(doc.brush && doc.brush.color);
     assert.deepEqual(page.errors, []);
   } finally { await page.closeAll(); }
 });

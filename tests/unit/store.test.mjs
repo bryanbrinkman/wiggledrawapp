@@ -26,7 +26,7 @@ test('older documents are migrated when opened: v2 gets stable wobble seeds, v1 
   const { store, backend } = mk();
   backend.map.set('old', { id: 'old', v: 1, name: 'old', updated: 5, created: 5, doc: JSON.parse(JSON.stringify(fx.erase_fill)) });
   const { doc } = await store.load('old');
-  assert.equal(doc.v, 3); assert.equal(doc.layers.length, fx.erase_fill.layers.length);
+  assert.equal(doc.v, 4); assert.equal(doc.layers.length, fx.erase_fill.layers.length);
   doc.layers.forEach((L, li) => L.strokes.forEach((st, i) => assert.equal(st.j, li * 100000 + i)));
   const v1 = { app: 'wiggle-paint', w: 400, h: 300, layers: [{ name: 'a', visible: true, strokes: [{ color: '#000000', size: 4, pts: [[1, 2], [30, 40]] }] }] };
   backend.map.set('v1', { id: 'v1', name: 'v1', updated: 1, doc: v1 });

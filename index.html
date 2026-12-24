@@ -681,393 +681,12 @@ html.booting body > *:not(header){visibility:hidden}
 <script>
 (() => {
 'use strict';
-// ── src/lib/doc.js ──
-// The document model: what a project is, how it is validated when it comes from outside (a file, a share link,
-// browser storage) and how older formats are brought forward.
-//
-// Format versions
-//   1  "wiggle-paint" projects (the app's first name). Same shape as v2.
-//   2  { app:'chainpainter', v:2, w, h, bg, amp, fps, frames, seed, anim, cur, layers:[{ name, visible, strokes, amp?, glitch?, opacity? }] }
-//      A stroke's wobble was seeded by its position (layer index, stroke index).
-//   3  Adds per-stroke fields: j (stable wobble seed), sym (symmetry copies), pw (pen pressure), g (group),
-//      k (same element across frames); per-layer locked; and brush (tool settings saved with the project).
-//      Migration from v2 sets j to the value the position formula gave, so old drawings wobble exactly as before.
-const DOC_VERSION = 3;
-const MAX_FRAMES = 12, MIN_FRAMES = 2;
-const CHAINS_ALLOWED = ['ethereum', 'base', 'arbitrum', 'base-sepolia', 'sepolia'];
-
-const inFrame = (st, f) => st.f === undefined || st.f === f;
-// Effective wiggle amount for a layer: its own override, else the document's Amount.
-const layerAmp = (L, doc) => (L && typeof L.amp === 'number') ? L.amp : doc.amp;
-// Layer opacity: undefined means fully opaque. The layer is composited as a whole, so overlapping strokes do not darken each other.
-const layerAlpha = L => (L && typeof L.opacity === 'number') ? Math.max(0.05, Math.min(1, L.opacity)) : 1;
-const alphaAttr = a => String(+a.toFixed(2)).replace(/^0\./, '.');
-const newLayer = name => ({ name, visible: true, strokes: [] });
-const newSeed = () => (Math.random() * 0x7fffffff) | 0;
-const legacyKey = (li, i) => li * 100000 + i;
-
-const COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
-const safeColor = (c, fallback) => (typeof c === 'string' && COLOR.test(c)) ? c.toLowerCase() : fallback;
-const num = (v, lo, hi, fallback) => (typeof v === 'number' && Number.isFinite(v)) ? Math.max(lo, Math.min(hi, v)) : fallback;
-const int = (v, lo, hi, fallback) => Math.round(num(v, lo, hi, fallback));
-const text = (v, max) => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, max) : '';
-const LIM = { strokes: 20000, points: 5000, coord: 20000, layers: 64, holes: 64, sym: 64 };
-
-function cleanPts(a){
-  if (!Array.isArray(a)) return null;
-  const out = [];
-  for (const p of a.slice(0, LIM.points)){ if (!Array.isArray(p)) return null; const x = num(p[0], -LIM.coord, LIM.coord, NaN), y = num(p[1], -LIM.coord, LIM.coord, NaN); if (Number.isNaN(x) || Number.isNaN(y)) return null; out.push([x, y]); }
-  return out.length ? out : null;
-}
-// Returns a clean stroke, or null if it cannot be drawn. Nothing from outside reaches the SVG except through here:
-// colours are checked against a strict pattern because they are written into the export as attribute values.
-function cleanStroke(s, frames, key){
-  if (!s || typeof s !== 'object') return null;
-  const pts = cleanPts(s.pts); if (!pts) return null;
-  const st = { color: safeColor(s.color, '#161616'), size: Math.round(num(s.size, 0.5, 400, 6) * 2) / 2, pts, closed: !!s.closed, sharp: !!s.sharp };
-  if (s.erase) st.erase = true;
-  if (s.fill){ st.fill = true; if (pts.length < 3) return null; if (Array.isArray(s.holes)){ const hs = s.holes.slice(0, LIM.holes).map(cleanPts).filter(h => h && h.length >= 3); if (hs.length) st.holes = hs; } }
-  if (Number.isInteger(s.f) && s.f >= 0 && s.f < frames) st.f = s.f;
-  st.j = Number.isInteger(s.j) ? s.j : key;
-  if (!s.fill && !s.erase && Array.isArray(s.pw) && s.pw.length === pts.length && s.pw.every(v => typeof v === 'number' && Number.isFinite(v))) st.pw = s.pw.map(v => Math.round(Math.max(0.1, Math.min(2, v)) * 100) / 100);
-  if (Array.isArray(s.sym)){ const ms = s.sym.slice(0, LIM.sym).filter(m => Array.isArray(m) && m.length === 6 && m.every(v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e6)).map(m => m.map(v => Math.round(v * 1e6) / 1e6)); if (ms.length) st.sym = ms; }
-  if (Number.isInteger(s.g) && s.g > 0) st.g = s.g;
-  if (Number.isInteger(s.k) && s.k > 0) st.k = s.k;
-  return st;
-}
-// Validates and migrates anything that claims to be a project. Throws for things that are not projects at all;
-// repairs or drops individual bad parts otherwise. The result is a fresh v3 document that shares nothing with the input.
-function cleanProject(obj){
-  if (!obj || typeof obj !== 'object' || !['chainpainter', 'wiggle-paint'].includes(obj.app) || !Array.isArray(obj.layers)) throw new Error('Not a ChainPainter project');
-  const v = Number.isInteger(obj.v) ? obj.v : 1;
-  if (v > DOC_VERSION) throw new Error('This project was saved by a newer ChainPainter. Reload the page to update, then open it again.');
-  const frames = int(obj.frames, MIN_FRAMES, MAX_FRAMES, 3);
-  const doc = {
-    app: 'chainpainter', v: DOC_VERSION,
-    name: text(obj.name, 80).replace(/[^\w\- ]+/g, '').slice(0, 40).trim() || 'untitled', desc: text(obj.desc, 500),
-    w: int(obj.w, 16, 4096, 512), h: int(obj.h, 16, 4096, 512), bg: safeColor(obj.bg, '#fbfaf3'),
-    amp: num(obj.amp, 0, 8, 2), fps: int(obj.fps, 2, 16, 8), frames, seed: Number.isInteger(obj.seed) ? obj.seed : newSeed(),
-    anim: !!obj.anim, cur: int(obj.cur, 0, frames - 1, 0),
-    abxChain: CHAINS_ALLOWED.includes(obj.abxChain) ? obj.abxChain : 'ethereum',
-  };
-  let total = 0;
-  doc.layers = obj.layers.slice(0, LIM.layers).map((L, li) => {
-    L = L && typeof L === 'object' ? L : {};
-    const out = { name: text(L.name, 24).trim() || 'Layer ' + (li + 1), visible: L.visible !== false, strokes: [] };
-    if (L.locked) out.locked = true;
-    if (typeof L.amp === 'number' && Number.isFinite(L.amp)) out.amp = num(L.amp, 0, 8, 2);
-    if (L.glitch) out.glitch = true;
-    if (typeof L.opacity === 'number' && L.opacity > 0 && L.opacity < 1) out.opacity = Math.max(0.05, L.opacity);
-    (Array.isArray(L.strokes) ? L.strokes : []).forEach((s, i) => { if (total >= LIM.strokes) return; const st = cleanStroke(s, frames, legacyKey(li, i)); if (st){ out.strokes.push(st); total++; } });
-    return out;
-  });
-  if (!doc.layers.length) doc.layers = [newLayer('Layer 1')];
-  doc.active = int(obj.active, 0, doc.layers.length - 1, doc.layers.length - 1);
-  if (obj.brush && typeof obj.brush === 'object') doc.brush = cleanBrush(obj.brush);
-  return doc;
-}
-function cleanBrush(b){
-  const out = {};
-  if (typeof b.tool === 'string' && /^[a-z]{2,10}$/.test(b.tool)) out.tool = b.tool;
-  const c = safeColor(b.color, null); if (c) out.color = c;
-  if (typeof b.size === 'number') out.size = int(b.size, 1, 40, 6);
-  if (b.sym && typeof b.sym === 'object') out.sym = { mode: typeof b.sym.mode === 'string' ? b.sym.mode.slice(0, 10) : 'off', n: int(b.sym.n, 2, 16, 6), cx: num(b.sym.cx, -LIM.coord, LIM.coord, null), cy: num(b.sym.cy, -LIM.coord, LIM.coord, null), guides: b.sym.guides !== false };
-  return out;
-}
-// What gets written to a file, a share link or storage. `brush` is optional editor state that travels with the project.
-function serializeDoc(S, brush){
-  return {
-    app: 'chainpainter', v: DOC_VERSION, name: S.name, desc: S.desc, abxChain: S.abxChain, anim: S.anim, cur: S.cur, w: S.w, h: S.h, bg: S.bg,
-    amp: S.amp, fps: S.fps, frames: S.frames, seed: S.seed, active: S.active,
-    layers: S.layers.map(L => ({ name: L.name, visible: L.visible, ...(L.locked ? { locked: true } : {}), strokes: L.strokes,
-      ...(typeof L.amp === 'number' ? { amp: L.amp } : {}), ...(L.glitch ? { glitch: true } : {}), ...(layerAlpha(L) < 1 ? { opacity: layerAlpha(L) } : {}) })),
-    ...(brush ? { brush } : {}),
-  };
-}
-const countStrokes = doc => doc.layers.reduce((n, L) => n + L.strokes.length, 0);
-// ── src/lib/geom.js ──
-// 2D affine helpers. A matrix is [a, b, c, d, e, f] in SVG order: x' = a·x + c·y + e, y' = b·x + d·y + f.
-const M_ID = [1, 0, 0, 1, 0, 0];
-const mMul = (m, n) => [   // m ∘ n: apply n first, then m
-  m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
-  m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
-  m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
-const mDet = m => m[0] * m[3] - m[1] * m[2];
-function mInv(m){
-  const d = mDet(m); if (!d) return M_ID.slice();
-  return [m[3] / d, -m[1] / d, -m[2] / d, m[0] / d, (m[2] * m[5] - m[3] * m[4]) / d, (m[1] * m[4] - m[0] * m[5]) / d];
-}
-const mApply = (m, p) => [m[0] * p[0] + m[2] * p[1] + m[4], m[1] * p[0] + m[3] * p[1] + m[5]];
-const mTranslate = (dx, dy) => [1, 0, 0, 1, dx, dy];
-function mRotate(theta, cx = 0, cy = 0){   // radians, counter-clockwise in a y-down space means clockwise on screen
-  const c = Math.cos(theta), s = Math.sin(theta);
-  return [c, s, -s, c, cx - c * cx + s * cy, cy - s * cx - c * cy];
-}
-const mScale = (sx, sy, cx = 0, cy = 0) => [sx, 0, 0, sy, cx - sx * cx, cy - sy * cy];
-function mReflect(angle, cx = 0, cy = 0){   // mirror across the line through (cx, cy) at `angle` radians
-  const c = Math.cos(2 * angle), s = Math.sin(2 * angle);
-  return [c, s, s, -c, cx - c * cx - s * cy, cy - s * cx + c * cy];
-}
-const tidy = v => { const r = Math.round(v * 1e6) / 1e6; return Object.is(r, -0) ? 0 : r; };
-const mRound = m => m.map(tidy);
-const mIsIdentity = m => m.every((v, i) => Math.abs(v - M_ID[i]) < 1e-9);
-const mEqual = (m, n, eps = 1e-6) => m.every((v, i) => Math.abs(v - n[i]) <= eps);
-// Uniform scale + rotation/reflection + translation: stroke widths survive it unchanged in shape.
-const mIsSimilarity = (m, eps = 1e-6) => Math.abs(m[0] * m[2] + m[1] * m[3]) < eps && Math.abs(m[0] * m[0] + m[1] * m[1] - m[2] * m[2] - m[3] * m[3]) < eps;
-const mIsIsometry = (m, eps = 1e-6) => mIsSimilarity(m, eps) && Math.abs(Math.abs(mDet(m)) - 1) < eps;
-const mScaleFactor = m => Math.sqrt(Math.abs(mDet(m)));
-// T ∘ m ∘ T⁻¹: the same symmetry expressed after the drawing has been transformed by T.
-const mConj = (T, m) => mMul(mMul(T, m), mInv(T));
-
-// Shortest SVG transform string for a matrix. Rotations print as rotate(deg cx cy) when that is exact and shorter.
-const fmt = v => { let s = String(Math.round(v * 1e4) / 1e4); if (s === '-0') s = '0'; return s.replace(/^(-?)0\./, '$1.'); };
-function svgTransform(m){
-  const full = 'matrix(' + m.map(fmt).join(' ') + ')';
-  const [a, b, c, d, e, f] = m, tol = 2e-6;   // stored matrices are rounded to 6 decimals
-  if (Math.abs(a - d) < tol && Math.abs(b + c) < tol && Math.abs(a * a + b * b - 1) < 1e-5){
-    if (Math.abs(b) < tol && a > 0) return 'translate(' + fmt(e) + ' ' + fmt(f) + ')';
-    const snap = (v, q) => { const r = Math.round(v * q) / q; return Math.abs(v - r) < 2e-3 ? r : v; };
-    const deg = snap(Math.atan2(b, a) * 180 / Math.PI, 100);
-    // centre of rotation: solve (I - R)·c = t
-    const k = (1 - a) * (1 - a) + b * b, cx = snap(((1 - a) * e - b * f) / k, 100), cy = snap((b * e + (1 - a) * f) / k, 100);
-    const short = 'rotate(' + fmt(deg) + (Math.abs(cx) < 5e-5 && Math.abs(cy) < 5e-5 ? '' : ' ' + fmt(cx) + ' ' + fmt(cy)) + ')';
-    // only use it if the printed form reproduces the matrix closely enough (0.05 px anywhere on the canvas)
-    const back = mRotate(Number(fmt(deg)) * Math.PI / 180, Number(fmt(cx)), Number(fmt(cy)));
-    if (short.length < full.length && back.every((v, i) => Math.abs(v - m[i]) < (i < 4 ? 1e-5 : 0.05))) return short;
-  }
-  return full;
-}
-
-const mapPts = (pts, m) => pts.map(p => mApply(m, p));
-const roundPts = pts => pts.map(p => [Math.round(p[0]), Math.round(p[1])]);
-// Every placement of a stroke: the identity plus one matrix per symmetry copy.
-const copiesOf = st => st.sym && st.sym.length ? [M_ID, ...st.sym] : [M_ID];
-const symKey = st => st.sym && st.sym.length ? st.sym.map(m => m.join(',')).join(';') : '';
-
-// ----- bounds -----
-function ptsBBox(pts, box){
-  box = box || [Infinity, Infinity, -Infinity, -Infinity];
-  for (const p of pts){ if (p[0] < box[0]) box[0] = p[0]; if (p[1] < box[1]) box[1] = p[1]; if (p[0] > box[2]) box[2] = p[0]; if (p[1] > box[3]) box[3] = p[1]; }
-  return box;
-}
-// Geometric bounds of a stroke including its symmetry copies (the pen's width is not added).
-function strokeBBox(st, box){
-  box = box || [Infinity, Infinity, -Infinity, -Infinity];
-  for (const m of copiesOf(st)){
-    const id = m === M_ID;
-    ptsBBox(id ? st.pts : mapPts(st.pts, m), box);
-    if (st.holes) for (const h of st.holes) ptsBBox(id ? h : mapPts(h, m), box);
-  }
-  return box;
-}
-const boxValid = b => b[2] >= b[0] && b[3] >= b[1];
-const boxCenter = b => [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
-
-// ----- hit testing -----
-function distToSegment(p, a, b){
-  const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
-  let t = l2 ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2 : 0; t = Math.max(0, Math.min(1, t));
-  return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
-}
-function pointInRing(p, ring){
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++){
-    const a = ring[i], b = ring[j];
-    if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
-  }
-  return inside;
-}
-function hitSource(st, p, tol){
-  if (st.fill){ let n = pointInRing(p, st.pts) ? 1 : 0; if (st.holes) for (const h of st.holes) if (pointInRing(p, h)) n++; if (n % 2 === 1) return true; }
-  const reach = (st.fill ? 1 : st.size / 2) + tol, pts = st.pts, n = pts.length;
-  if (n === 1) return Math.hypot(p[0] - pts[0][0], p[1] - pts[0][1]) <= reach;
-  for (let i = 0; i + 1 < n; i++) if (distToSegment(p, pts[i], pts[i + 1]) <= reach) return true;
-  return !!(st.closed || st.fill) && distToSegment(p, pts[n - 1], pts[0]) <= reach;
-}
-// Does point p touch the stroke (or any of its symmetry copies)? tol is extra slack in canvas px.
-function hitStroke(st, p, tol = 0){
-  for (const m of copiesOf(st)) if (hitSource(st, m === M_ID ? p : mApply(mInv(m), p), tol)) return true;
-  return false;
-}
-function segsCross(a, b, c, d){
-  const o = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
-  return o(a, b, c) !== o(a, b, d) && o(c, d, a) !== o(c, d, b);
-}
-// Does the stroke (any copy) reach into the closed region `poly`? Used for both the marquee (a 4-point poly) and the lasso.
-function strokeTouchesPoly(st, poly){
-  const pb = ptsBBox(poly);
-  for (const m of copiesOf(st)){
-    const pts = m === M_ID ? st.pts : mapPts(st.pts, m), sb = ptsBBox(pts);
-    if (sb[0] > pb[2] || sb[2] < pb[0] || sb[1] > pb[3] || sb[3] < pb[1]) continue;
-    if (pts.some(p => pointInRing(p, poly))) return true;
-    const n = pts.length, last = (st.closed || st.fill) ? n : n - 1;
-    for (let i = 0; i < last; i++){ const a = pts[i], b = pts[(i + 1) % n]; for (let j = 0; j < poly.length; j++) if (segsCross(a, b, poly[j], poly[(j + 1) % poly.length])) return true; }
-    if (st.fill && pointInRing(poly[0], pts)) return true;   // the region sits wholly inside a fill
-  }
-  return false;
-}
-
-// ----- transforming strokes -----
-// Returns a new stroke moved by T. Symmetry copies are re-expressed (T∘m∘T⁻¹) so the whole figure moves together.
-// Pen width scales with the transform. A non-uniform T cannot keep symmetry copies as isometries, so callers
-// should expandSym() first when !mIsSimilarity(T) and the stroke has copies.
-function transformStroke(st, T){
-  const out = { ...st, pts: roundPts(mapPts(st.pts, T)) };
-  if (st.holes) out.holes = st.holes.map(h => roundPts(mapPts(h, T)));
-  if (st.sym && st.sym.length) out.sym = st.sym.map(m => mRound(mConj(T, m)));
-  const k = mScaleFactor(T);
-  if (!st.fill && Math.abs(k - 1) > 1e-9) out.size = Math.max(1, Math.round(st.size * k * 2) / 2);
-  return out;
-}
-// Turns one symmetric stroke into independent strokes, one per copy. Each keeps a distinct wobble seed.
-function expandSym(st){
-  if (!st.sym || !st.sym.length) return [st];
-  const { sym, ...rest } = st;
-  return [rest, ...sym.map((m, i) => { const c = { ...rest, pts: roundPts(mapPts(st.pts, m)), j: ((st.j | 0) + (i + 1) * 7919) | 0 }; if (st.holes) c.holes = st.holes.map(h => roundPts(mapPts(h, m))); return c; })];
-}
-// ── src/lib/gif.js ──
-// GIF89a encoder: median-cut palette (256 colours), LZW, loops forever. Pure: takes RGBA frames, returns bytes.
-function medianCut(samples, maxColors){
-  // samples: flat [r,g,b,...]; returns array of [r,g,b]
-  let boxes = [Array.from({ length: samples.length / 3 }, (_, i) => i)];
-  const range = box => { let lo = [255, 255, 255], hi = [0, 0, 0]; for (const i of box) for (let c = 0; c < 3; c++){ const v = samples[i * 3 + c]; if (v < lo[c]) lo[c] = v; if (v > hi[c]) hi[c] = v; } return [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]]; };
-  while (boxes.length < maxColors){
-    let bi = -1, best = 0, bc = 0;
-    boxes.forEach((box, i) => { if (box.length < 2) return; const r = range(box); const m = Math.max(...r); if (m > best){ best = m; bi = i; bc = r.indexOf(m); } });
-    if (bi < 0 || best === 0) break;
-    const box = boxes[bi]; box.sort((a, b) => samples[a * 3 + bc] - samples[b * 3 + bc]);
-    const mid = box.length >> 1; boxes.splice(bi, 1, box.slice(0, mid), box.slice(mid));
-  }
-  return boxes.map(box => { let r = 0, g = 0, b = 0; for (const i of box){ r += samples[i * 3]; g += samples[i * 3 + 1]; b += samples[i * 3 + 2]; } const n = box.length || 1; return [Math.round(r / n), Math.round(g / n), Math.round(b / n)]; });
-}
-function lzwEncode(indices, minCodeSize, push){
-  const clear = 1 << minCodeSize, eoi = clear + 1;
-  let codeSize = minCodeSize + 1, next = eoi + 1, dict = new Map();
-  let acc = 0, nbits = 0, chunk = [];
-  const emit = code => { acc |= code << nbits; nbits += codeSize; while (nbits >= 8){ chunk.push(acc & 255); acc >>>= 8; nbits -= 8; if (chunk.length === 255){ push(255); for (const b of chunk) push(b); chunk = []; } } };
-  emit(clear);
-  let prev = indices[0];
-  for (let i = 1; i < indices.length; i++){
-    const px = indices[i], key = (prev << 8) | px, hit = dict.get(key);
-    if (hit !== undefined){ prev = hit; continue; }
-    emit(prev);
-    if (next < 4096){ dict.set(key, next++); if (next - 1 === (1 << codeSize) && codeSize < 12) codeSize++; }
-    else { emit(clear); dict = new Map(); next = eoi + 1; codeSize = minCodeSize + 1; }
-    prev = px;
-  }
-  emit(prev); emit(eoi);
-  if (nbits > 0) chunk.push(acc & 255);
-  if (chunk.length){ push(chunk.length); for (const b of chunk) push(b); }
-  push(0);
-}
-// frames: [{ data: Uint8ClampedArray (RGBA), width, height }], all the same size. fps sets the frame delay.
-function encodeGIF(frames, fps){
-  const F = frames.length, W = frames[0].width, H = frames[0].height;
-  const samples = []; const step = Math.max(1, Math.floor((W * H * F) / 40000));
-  for (const fr of frames) for (let i = 0; i < fr.data.length; i += 4 * step){ samples.push(fr.data[i], fr.data[i + 1], fr.data[i + 2]); }
-  const pal = medianCut(samples, 256); while (pal.length < 256) pal.push([0, 0, 0]);
-  const nearest = new Map();
-  const idx = (r, g, b) => { const key = ((r >> 2) << 12) | ((g >> 2) << 6) | (b >> 2); let v = nearest.get(key); if (v !== undefined) return v; let best = 0, bd = Infinity; for (let i = 0; i < pal.length; i++){ const d = (pal[i][0] - r) ** 2 + (pal[i][1] - g) ** 2 + (pal[i][2] - b) ** 2; if (d < bd){ bd = d; best = i; } } nearest.set(key, best); return best; };
-  const out = []; const push = b => out.push(b); const u16 = v => { push(v & 255); push((v >> 8) & 255); };
-  for (const c of 'GIF89a') push(c.charCodeAt(0));
-  u16(W); u16(H); push(0xF7); push(0); push(0);
-  for (const c of pal){ push(c[0]); push(c[1]); push(c[2]); }
-  if (F > 1){ push(0x21); push(0xFF); push(11); for (const c of 'NETSCAPE2.0') push(c.charCodeAt(0)); push(3); push(1); u16(0); push(0); }
-  const delay = Math.max(2, Math.round(100 / fps));
-  for (const fr of frames){
-    const n = W * H, ind = new Uint8Array(n), d = fr.data;
-    for (let i = 0; i < n; i++) ind[i] = idx(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]);
-    push(0x21); push(0xF9); push(4); push(0x04); u16(F > 1 ? delay : 0); push(0); push(0);
-    push(0x2C); u16(0); u16(0); u16(W); u16(H); push(0);
-    push(8); lzwEncode(ind, 8, push);
-  }
-  push(0x3B);
-  return Uint8Array.from(out);
-}
 // ── src/lib/rand.js ──
 // Deterministic pseudo-random numbers (mulberry32). The same seed always yields the same sequence, which is what
 // keeps the preview, the GIF and the exported SVG identical.
 function rand(seed){
   let a = seed >>> 0;
   return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
-// ── src/lib/glitch.js ──
-// Glitch (per layer): two colour-split ghosts behind the layer and two displaced slices on top, re-rolled every
-// frame. Pure numbers, shared by the canvas preview, the GIF and the exported SVG.
-
-const GLITCH_R = '#f00', GLITCH_C = '#0ff', GLITCH_BANDS = 3;
-// Three bands spread over the layer's own height, so slices always cut through the drawing.
-function glitchBands(doc, li){
-  const r = rand(doc.seed + li * 7919 + 17); let lo = Infinity, hi = -Infinity;
-  for (const st of doc.layers[li].strokes){ if (st.erase) continue; const b = strokeBBox(st); if (b[1] < lo) lo = b[1]; if (b[3] > hi) hi = b[3]; }
-  if (!(hi > lo)){ lo = 0; hi = doc.h; }
-  lo = Math.max(0, Math.floor(lo)); hi = Math.min(doc.h, Math.ceil(hi)); const span = Math.max(24, hi - lo);
-  return Array.from({ length: GLITCH_BANDS }, (_, i) => {
-    const h = Math.max(6, Math.round(span * (0.07 + r() * 0.09)));
-    return { y: Math.max(0, Math.min(doc.h - h, Math.round(lo + span * (i + 0.15 + r() * 0.7) / GLITCH_BANDS - h / 2))), h };
-  });
-}
-function glitchFrame(doc, li, f){
-  const r = rand(doc.seed + li * 7919 + (f + 1) * 104729);
-  const a = 2 + Math.round(r() * Math.max(2, doc.w / 128));   // ghost offset, canvas px
-  const first = Math.floor(r() * GLITCH_BANDS), shift = () => (r() < 0.5 ? -1 : 1) * Math.round(doc.w * (0.02 + r() * 0.06));
-  return { a, slices: [{ b: first, dx: shift() }, { b: (first + 1) % GLITCH_BANDS, dx: shift() }] };
-}
-// ── src/lib/history.js ──
-// Undo / redo as a list of document states that share everything they can.
-//
-// A state is { ...settings, layers: [{ ...layer settings, strokes: [stroke, …] }] }. Stroke objects are never
-// changed once they are in a layer (an edit makes a new object), so two states that both contain a stroke hold the
-// same object, and a layer that did not change between two states holds the same strokes array. One step therefore
-// costs one array of references for each layer that changed, not a copy of the drawing.
-const KEYS = ['w', 'h', 'bg', 'amp', 'fps', 'frames', 'anim'];
-const LAYER_KEYS = ['name', 'visible', 'locked', 'amp', 'glitch', 'opacity'];
-const sameRefs = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
-
-function snapshotOf(state, prev){
-  const snap = { active: state.active, cur: state.cur };
-  for (const k of KEYS) snap[k] = state[k];
-  snap.layers = state.layers.map((L, i) => {
-    const out = {}; for (const k of LAYER_KEYS) if (L[k] !== undefined) out[k] = L[k];
-    const before = prev && prev.layers[i];
-    const reuse = before && sameRefs(before.strokes, L.strokes) ? before.strokes : (prev && prev.layers.find(p => sameRefs(p.strokes, L.strokes)));
-    out.strokes = reuse ? (reuse.strokes || reuse) : L.strokes.slice();
-    return out;
-  });
-  return snap;
-}
-function sameState(a, b){
-  if (!a || !b || a.layers.length !== b.layers.length) return false;
-  for (const k of KEYS) if (a[k] !== b[k]) return false;
-  return a.layers.every((L, i) => { const M = b.layers[i]; return L.strokes === M.strokes && LAYER_KEYS.every(k => L[k] === M[k]); });
-}
-class History {
-  constructor(limit = 200){ this.limit = limit; this.stack = []; this.i = -1; }
-  // Start over from this state (new project, opened file).
-  reset(state){ this.stack = [snapshotOf(state, null)]; this.i = 0; }
-  // Record the state after a change. Returns false when nothing undoable changed.
-  commit(state){
-    const snap = snapshotOf(state, this.stack[this.i]);
-    if (sameState(snap, this.stack[this.i])) { this.stack[this.i].active = snap.active; this.stack[this.i].cur = snap.cur; return false; }
-    this.stack.length = this.i + 1; this.stack.push(snap);
-    if (this.stack.length > this.limit) this.stack.shift();
-    this.i = this.stack.length - 1; return true;
-  }
-  // Replace the newest state instead of adding one (used to fold a run of small nudges into a single step).
-  amend(state){ if (this.i < 1) return this.commit(state); this.stack.length = this.i + 1; this.stack[this.i] = snapshotOf(state, this.stack[this.i - 1]); return true; }
-  get canUndo(){ return this.i > 0; }
-  get canRedo(){ return this.i < this.stack.length - 1; }
-  undo(){ return this.canUndo ? this.stack[--this.i] : null; }
-  redo(){ return this.canRedo ? this.stack[++this.i] : null; }
-  // Rough memory held by the history, in array slots (references). For the performance report and tests.
-  get slots(){ const seen = new Set(); let n = 0; for (const s of this.stack) for (const L of s.layers) if (!seen.has(L.strokes)){ seen.add(L.strokes); n += L.strokes.length; } return n; }
-}
-// Apply a recorded state to the live document. The live layers get their own arrays so later edits never reach into history.
-function restoreState(S, snap){
-  for (const k of KEYS) S[k] = snap[k];
-  S.layers = snap.layers.map(L => ({ ...L, strokes: L.strokes.slice() }));
-  S.active = Math.max(0, Math.min(S.layers.length - 1, snap.active | 0));
-  S.cur = Math.max(0, Math.min(S.frames - 1, snap.cur | 0));
 }
 // ── src/lib/path.js ──
 // Stroke geometry → SVG path data. Pure: the same strings feed the canvas preview, the GIF and the export.
@@ -1224,9 +843,803 @@ function tidyPressure(pw, size){
   if (hi - lo <= 0.15){ const mean = q.reduce((a, b) => a + b, 0) / q.length; return { size: Math.max(1, Math.round(size * mean * 2) / 2) }; }
   return { pw: q };
 }
+// ── src/lib/style.js ──
+// Stroke looks: how a stroke is painted (its style) and how it moves (its motion), kept apart from its geometry.
+//
+// A stroke stores the points the artist drew plus a few optional fields. Nothing here ever changes the points:
+// the look is applied each time the stroke is rendered, so any of it can be changed or removed later.
+//   o            opacity, 0.05 to 1 (absent: opaque)
+//   sty, sa, sb  style id and its two settings (absent: solid, and the style's own defaults for that width)
+//   ta, tb       thickness at the start and end, 0 to 1, for the variable-width styles
+//   cap, join    line ends and corners (absent: round)
+//   sm           smoothing, 0 corners to 4 very smooth (absent: 1, or 0 for shapes with corners)
+//   wa, wf       wiggle amount for this stroke alone, and how many frames each wiggle is held
+//   mo           motion id, with mi intensity, ms cycles per loop (negative runs backwards), mf length, mp phase
+//
+// strokeParts() turns a stroke into what to paint on one frame: a short list of parts, each a path with a paint
+// kind, colour, width and a few attributes. The canvas, the GIF and the SVG export all paint from that same list,
+// which is what keeps them identical. Motion is a function of the frame number only, so it is deterministic, loops
+// exactly, and reaches the export as ordinary frames: no animation technique beyond the frame switch is used.
+
+const P = (label, min, max, step, auto, unit = 'px') => ({ label, min, max, step, auto, unit });
+// kind: 'line' a stroked path, 'outline' a filled shape of varying width, 'dots' separate round marks.
+const STYLES = {
+  solid:    { name: 'Solid', group: 'basic', kind: 'line', hint: 'A clean, even line' },
+  dash:     { name: 'Dashed', group: 'basic', kind: 'line', hint: 'Dashes with a gap between them',
+              a: P('Dash', 1, 120, 1, w => Math.max(4, w * 3)), b: P('Gap', 1, 120, 1, w => Math.max(3, w * 2)) },
+  dot:      { name: 'Dotted', group: 'basic', kind: 'line', hint: 'Evenly spaced round dots', round: true,
+              a: P('Spacing', 1, 120, 1, w => Math.max(2, w)) },
+  taper:    { name: 'Tapered', group: 'basic', kind: 'outline', hint: 'Thins towards the ends', ta: 0, tb: 0,
+              a: P('Taper length', 5, 50, 5, () => 35, '%') },
+  callig:   { name: 'Calligraphy', group: 'basic', kind: 'outline', hint: 'A flat nib: thick one way, thin the other',
+              a: P('Nib angle', 0, 175, 5, () => 45, '°'), b: P('Thin strokes', 5, 80, 5, () => 20, '%') },
+  sketch:   { name: 'Sketch', group: 'basic', kind: 'line', hint: 'A slightly irregular, hand-drawn line',
+              a: P('Roughness', 0.5, 16, 0.5, w => Math.max(1, w * 0.35)), b: P('Detail', 4, 80, 1, w => Math.max(8, w * 2.5)) },
+  double:   { name: 'Double line', group: 'basic', kind: 'line', hint: 'Two parallel lines',
+              a: P('Gap', 1, 80, 1, w => Math.max(2, w)), b: P('Line', 0.5, 20, 0.5, w => Math.max(1, w / 3)) },
+  outline:  { name: 'Outline', group: 'basic', kind: 'line', hint: 'The hollow outline of the stroke',
+              a: P('Line', 0.5, 20, 0.5, w => Math.max(1, w / 4)) },
+  wavy:     { name: 'Wavy', group: 'exp', kind: 'line', hint: 'A wave along the stroke',
+              a: P('Height', 1, 80, 1, w => Math.max(4, w * 1.5)), b: P('Length', 6, 240, 2, w => Math.max(16, w * 6)) },
+  zigzag:   { name: 'Zigzag', group: 'exp', kind: 'line', hint: 'Sharp teeth along the stroke',
+              a: P('Height', 1, 80, 1, w => Math.max(4, w * 1.5)), b: P('Length', 6, 240, 2, w => Math.max(14, w * 5)) },
+  scallop:  { name: 'Scalloped', group: 'exp', kind: 'line', hint: 'A row of rounded bumps',
+              a: P('Height', 1, 60, 1, w => Math.max(4, w * 1.5)), b: P('Width', 6, 160, 2, w => Math.max(12, w * 4)) },
+  bead:     { name: 'Beaded', group: 'exp', kind: 'dots', hint: 'Round beads of different sizes', round: true,
+              a: P('Spacing', 2, 160, 1, w => w + 4), b: P('Variation', 0, 90, 10, () => 60, '%') },
+  ribbon:   { name: 'Ribbon', group: 'exp', kind: 'outline', hint: 'A band that twists thin and wide',
+              a: P('Twist', 20, 100, 5, () => 85, '%'), b: P('Twist length', 12, 400, 4, w => Math.max(40, w * 8)) },
+  scribble: { name: 'Scribble', group: 'exp', kind: 'line', hint: 'Several loose lines over each other',
+              a: P('Looseness', 1, 30, 0.5, w => Math.max(2, w * 0.7)), b: P('Lines', 2, 5, 1, () => 3, '') },
+  echo:     { name: 'Echo', group: 'exp', kind: 'line', hint: 'Fading copies trailing behind',
+              a: P('Distance', 2, 80, 1, w => Math.max(5, w * 1.5)), b: P('Copies', 1, 5, 1, () => 3, '') },
+  glitch:   { name: 'Glitch', group: 'exp', kind: 'line', hint: 'Slices knocked sideways',
+              a: P('Shift', 1, 80, 1, w => Math.max(5, w * 1.5)), b: P('Slice', 6, 160, 2, w => Math.max(18, w * 4)) },
+};
+const STYLE_IDS = Object.keys(STYLES);
+// on: the stroke types a motion works with ('line', 'outline', 'dots' as above, plus 'fill' for filled regions).
+const MOTIONS = {
+  pulse:   { name: 'Pulse', hint: 'Swells and thins', on: ['line', 'outline', 'dots'], uses: ['mi', 'ms', 'mp'] },
+  flow:    { name: 'Flowing dashes', hint: 'Dashes travel along the stroke', on: ['line'], uses: ['ms', 'mp'] },
+  wave:    { name: 'Travelling wave', hint: 'A ripple runs along the stroke', on: ['line', 'outline', 'dots'], uses: ['mi', 'mf', 'ms', 'mp'] },
+  hue:     { name: 'Colour cycle', hint: 'The colour turns through the rainbow', on: ['line', 'outline', 'dots', 'fill'], uses: ['mi', 'ms', 'mp'] },
+  draw:    { name: 'Draw on', hint: 'The stroke draws itself', on: ['line', 'outline', 'dots'], uses: ['ms', 'mp'] },
+  breathe: { name: 'Breathe', hint: 'Fades out and back', on: ['line', 'outline', 'dots', 'fill'], uses: ['mi', 'ms', 'mp'] },
+};
+const MOTION_IDS = Object.keys(MOTIONS);
+const LOOK_KEYS = ['o', 'sty', 'sa', 'sb', 'ta', 'tb', 'cap', 'join', 'sm', 'wa', 'wf', 'mo', 'mi', 'ms', 'mf', 'mp'];
+const MI_DEFAULT = 0.5;
+
+const styleOf = st => STYLES[st.sty] || STYLES.solid;
+const stepTo = (v, p) => { const r = Math.round(v / p.step) * p.step; return Math.max(p.min, Math.min(p.max, Math.round(r * 100) / 100)); };
+// A style setting as it applies to a stroke: its own value, else the style's default for that width.
+const styleParam = (st, key) => { const p = styleOf(st)[key]; if (!p) return undefined; const v = st['s' + key]; return typeof v === 'number' ? v : stepTo(p.auto(st.size || 6), p); };
+// How the stroke is drawn: 'fill', 'erase', or the kind of its style. A solid line drawn with pen pressure is an outline.
+function lookKind(st){
+  if (st.fill) return 'fill'; if (st.erase) return 'erase';
+  const k = styleOf(st).kind; return (k === 'line' && !st.sty && kindOf(st) === 'P') ? 'outline' : k;
+}
+const smoothOf = st => st.sm !== undefined ? st.sm : (st.sharp ? 0 : 1);
+const taperOf = (st, key) => { const v = st[key]; if (typeof v === 'number') return v; const d = styleOf(st)[key]; return typeof d === 'number' ? d : 1; };
+const motionFits = (id, st) => !!MOTIONS[id] && !st.erase && MOTIONS[id].on.includes(lookKind(st));
+const waveLength = st => typeof st.mf === 'number' ? st.mf : Math.max(24, Math.round((st.size || 6) * 8));
+
+const fin = v => typeof v === 'number' && Number.isFinite(v);
+const clampN = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+// The look fields of `src` that are valid for a stroke shaped like `st` (its type, width and corners), with defaults
+// left out. Used when loading files and when the inspector changes a stroke, so a stroke never carries a field that
+// does nothing or a value out of range.
+function cleanLook(src, st){
+  const out = {}, erase = !!st.erase, fill = !!st.fill;
+  if (!erase && fin(src.o) && src.o < 0.975) out.o = Math.round(clampN(src.o, 0.05, 0.95) * 20) / 20;
+  if (!erase && !fill && typeof src.sty === 'string' && STYLES[src.sty] && src.sty !== 'solid') out.sty = src.sty;
+  const probe = { ...st, sty: out.sty }, sty = styleOf(probe), kind = lookKind(probe);
+  for (const k of ['a', 'b']){ const p = sty[k], v = src['s' + k]; if (p && fin(v) && stepTo(v, p) !== stepTo(p.auto(st.size || 6), p)) out['s' + k] = stepTo(v, p); }
+  if (kind === 'outline') for (const k of ['ta', 'tb']){ const v = src[k], d = typeof sty[k] === 'number' ? sty[k] : 1; if (fin(v) && Math.abs(clampN(v, 0, 1) - d) > 0.024) out[k] = Math.round(clampN(v, 0, 1) * 20) / 20; }
+  if ((kind === 'line' || erase) && !sty.round){
+    if (src.cap === 'butt' || src.cap === 'square') out.cap = src.cap;
+    if (src.join === 'miter' || src.join === 'bevel') out.join = src.join;
+  }
+  if (!fill && Number.isInteger(src.sm) && src.sm >= 0 && src.sm <= 4 && src.sm !== (st.sharp ? 0 : 1)) out.sm = src.sm;
+  if (fin(src.wa)) out.wa = Math.round(clampN(src.wa, 0, 8) * 2) / 2;
+  if (Number.isInteger(src.wf) && src.wf >= 2 && src.wf <= 4) out.wf = src.wf;
+  if (typeof src.mo === 'string' && motionFits(src.mo, probe)){
+    out.mo = src.mo; const uses = MOTIONS[src.mo].uses;
+    if (uses.includes('mi') && fin(src.mi) && Math.abs(src.mi - MI_DEFAULT) > 0.024) out.mi = Math.round(clampN(src.mi, 0.1, 1) * 20) / 20;
+    if (Number.isInteger(src.ms) && src.ms >= -4 && src.ms <= 4 && src.ms !== 0 && src.ms !== 1) out.ms = src.ms;
+    if (uses.includes('mf') && fin(src.mf)) out.mf = Math.round(clampN(src.mf, 6, 400));
+    if (fin(src.mp) && src.mp > 0.024 && src.mp < 0.976) out.mp = Math.round(src.mp * 20) / 20;
+  }
+  return out;
+}
+// The stroke with its look changed. patch: { field: value } where undefined removes the field.
+// Changing the style clears the style's settings, which mean something different for each style.
+function withLook(st, patch){
+  const next = { ...st };
+  if ('color' in patch && typeof patch.color === 'string') next.color = patch.color;
+  if ('size' in patch && fin(patch.size) && !st.fill) next.size = Math.round(clampN(patch.size, 0.5, 400) * 2) / 2;
+  const look = {}; for (const k of LOOK_KEYS) if (st[k] !== undefined) look[k] = st[k];
+  if ('sty' in patch && (patch.sty || 'solid') !== (st.sty || 'solid')){ delete look.sa; delete look.sb; delete look.ta; delete look.tb; }
+  for (const k of LOOK_KEYS) if (k in patch){ if (patch[k] === undefined) delete look[k]; else look[k] = patch[k]; }
+  for (const k of LOOK_KEYS) delete next[k];
+  return Object.assign(next, cleanLook(look, next));
+}
+// Just the look of a stroke (for copying it onto another, and for saved presets).
+function lookOf(st){ const out = {}; for (const k of LOOK_KEYS) if (st[k] !== undefined) out[k] = st[k]; return out; }
+const hasLook = st => LOOK_KEYS.some(k => st[k] !== undefined);
+// Lengths in a look follow the stroke when it is scaled, so a stroke scaled to twice the size looks the same, twice as big.
+function scaleLook(st, k){
+  if (Math.abs(k - 1) < 1e-9 || !(st.sty || st.mf)) return st;
+  const sty = styleOf(st), out = { ...st };
+  for (const key of ['a', 'b']){ const p = sty[key], v = st['s' + key]; if (p && p.unit === 'px' && fin(v)) out['s' + key] = stepTo(v * k, p); }
+  if (fin(st.mf)) out.mf = Math.round(clampN(st.mf * k, 6, 400));
+  return out;
+}
+// How far beyond its drawn line a stroke's look can reach, in canvas px (for picking it with the pointer).
+function lookReach(st){
+  if (st.fill || st.erase) return 0;
+  const a = styleParam(st, 'a') || 0, b = styleParam(st, 'b') || 0; let r = 0;
+  switch (st.sty){
+    case 'wavy': case 'zigzag': case 'scallop': case 'glitch': case 'sketch': case 'scribble': r = a; break;
+    case 'double': r = (a + b) / 2 + b / 2 - st.size / 2; break;
+    case 'echo': r = a * b; break;
+  }
+  if (st.mo === 'wave' && st.sty !== 'wavy' && st.sty !== 'zigzag') r += waveAmp(st);
+  return Math.max(0, r);
+}
+const waveAmp = st => Math.max(3, st.size || 6) * 2 * (st.mi !== undefined ? st.mi : MI_DEFAULT);
+
+// ----- colour -----
+const hex2 = v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+// The colour turned by `deg` degrees round the colour wheel. Black, white and greys have no hue and stay as they are.
+function hueShift(color, deg){
+  let h = color.slice(1); if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+  const r = parseInt(h.slice(0, 2), 16) / 255, g = parseInt(h.slice(2, 4), 16) / 255, b = parseInt(h.slice(4, 6), 16) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+  if (d < 1e-6 || !Number.isFinite(deg)) return color;
+  const s = d / (1 - Math.abs(2 * l - 1));
+  let hue = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  hue = ((hue * 60 + deg) % 360 + 360) % 360;
+  const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs((hue / 60) % 2 - 1)), m = l - c / 2;
+  const [r1, g1, b1] = hue < 60 ? [c, x, 0] : hue < 120 ? [x, c, 0] : hue < 180 ? [0, c, x] : hue < 240 ? [0, x, c] : hue < 300 ? [x, 0, c] : [c, 0, x];
+  const out = hex2((r1 + m) * 255) + hex2((g1 + m) * 255) + hex2((b1 + m) * 255);
+  return '#' + (out[0] === out[1] && out[2] === out[3] && out[4] === out[5] ? out[0] + out[2] + out[4] : out);
+}
+
+// ----- geometry -----
+// The curve a stroke draws, as a dense polyline: the chain of curves pathFrom() writes, or the points themselves
+// when the stroke has corners. A closed stroke comes back with its first point repeated at the end.
+function flattenPts(pts, closed, smooth){
+  const n = pts.length;
+  if (!smooth || n < 3) return closed && n > 2 ? [...pts, pts[0]] : pts.slice();
+  const out = [], mid = (u, v) => [(u[0] + v[0]) / 2, (u[1] + v[1]) / 2];
+  const seg = (a, c, b) => {
+    const k = Math.max(2, Math.min(10, Math.ceil((Math.hypot(c[0] - a[0], c[1] - a[1]) + Math.hypot(b[0] - c[0], b[1] - c[1])) / 6)));
+    for (let i = 1; i <= k; i++){ const t = i / k, u = 1 - t; out.push([u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]]); }
+  };
+  if (closed){ let a = mid(pts[n - 1], pts[0]); out.push(a); for (let i = 0; i < n; i++){ const b = mid(pts[i], pts[(i + 1) % n]); seg(a, pts[i], b); a = b; } }
+  else { let a = pts[0]; out.push(a); for (let i = 1; i < n - 1; i++){ const b = mid(pts[i], pts[i + 1]); seg(a, pts[i], b); a = b; } out.push(pts[n - 1]); }
+  return out;
+}
+// Distances along a polyline. at(s) → [x, y, tx, ty]: the point s px from the start and the direction there.
+function measureLine(line){
+  const cum = [0]; for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
+  const len = cum[cum.length - 1]; let i = 1;
+  const at = s => {
+    if (line.length < 2) return [line[0][0], line[0][1], 1, 0];
+    s = Math.max(0, Math.min(len, s)); if (cum[i - 1] > s) i = 1;
+    while (i < line.length - 1 && cum[i] < s) i++;
+    const a = line[i - 1], b = line[i], l = cum[i] - cum[i - 1], t = l ? (s - cum[i - 1]) / l : 0;
+    let tx = b[0] - a[0], ty = b[1] - a[1]; const m = Math.hypot(tx, ty);
+    if (m){ tx /= m; ty /= m; } else { tx = 1; ty = 0; }
+    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, tx, ty];
+  };
+  return { len, at, cum };
+}
+// A polyline moved sideways by d (to the left of its direction for d > 0), with corners kept square.
+function offsetLine(pts, closed, d){
+  const n = pts.length, out = [];
+  for (let i = 0; i < n; i++){
+    const p = pts[i], a = pts[closed ? (i - 1 + n) % n : Math.max(0, i - 1)], b = pts[closed ? (i + 1) % n : Math.min(n - 1, i + 1)];
+    let ax = p[0] - a[0], ay = p[1] - a[1], bx = b[0] - p[0], by = b[1] - p[1]; const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+    if (la){ ax /= la; ay /= la; } if (lb){ bx /= lb; by /= lb; }
+    if (!la){ ax = bx; ay = by; } if (!lb){ bx = ax; by = ay; }
+    let tx = ax + bx, ty = ay + by; const l = Math.hypot(tx, ty);
+    if (l < 1e-6){ tx = ax; ty = ay; } else { tx /= l; ty /= l; }
+    const k = d / Math.max(0.5, tx * ax + ty * ay);
+    out.push([p[0] + ty * k, p[1] - tx * k]);
+  }
+  return out;
+}
+// Smoothing beyond the default: each pass pulls every point towards its neighbours. The ends of an open stroke stay put.
+function relaxPts(pts, closed, passes){
+  let p = pts; const n = p.length; if (n < 3) return p;
+  for (let k = 0; k < passes; k++) p = p.map((q, i) => {
+    if (!closed && (i === 0 || i === n - 1)) return q;
+    const a = p[(i - 1 + n) % n], b = p[(i + 1) % n]; return [(a[0] + 2 * q[0] + b[0]) / 4, (a[1] + 2 * q[1] + b[1]) / 4];
+  });
+  return p;
+}
+// The first `frac` of a stroke's own points (by length along them), with per-point widths following. Always open.
+function cutPts(pts, closed, frac, pw){
+  const line = closed ? [...pts, pts[0]] : pts, w = pw ? (closed ? [...pw, pw[0]] : pw) : null, m = measureLine(line), stop = m.len * frac;
+  const out = [line[0]], ow = w ? [w[0]] : null;
+  for (let i = 1; i < line.length; i++){
+    if (m.cum[i] <= stop){ out.push(line[i]); if (ow) ow.push(w[i]); continue; }
+    const l = m.cum[i] - m.cum[i - 1], t = l ? (stop - m.cum[i - 1]) / l : 0;
+    if (t > 1e-6){ out.push([line[i - 1][0] + (line[i][0] - line[i - 1][0]) * t, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * t]); if (ow) ow.push(w[i - 1] + (w[i] - w[i - 1]) * t); }
+    break;
+  }
+  return { pts: out, pw: ow };
+}
+// A wave laid along a curve. Returns the points of the wavy line: for a smooth wave these are the control points
+// pathFrom() curves between, so each half wave costs one point. ph moves the wave along by that many wavelengths.
+function wavePts(flat, closed, amp, lam, ph, sharp){
+  const m = measureLine(flat), L = m.len; if (L < 2) return flat.slice(0, 1);
+  const h = sharp ? amp : amp * 2, out = [];
+  const put = (s, sign) => { const q = m.at(s); out.push([q[0] + q[3] * h * sign, q[1] - q[2] * h * sign]); };
+  if (closed){
+    const pairs = Math.max(2, Math.round(L / lam)), half = L / (pairs * 2), x = ((ph * 2) % 2 + 2) % 2;
+    for (let k = 0; k < pairs * 2; k++) put(((k + 0.5 + x) * half) % L, k % 2 ? -1 : 1);
+    return out;
+  }
+  const half = lam / 2, x = ((ph * 2) % 2 + 2) % 2;
+  out.push([flat[0][0], flat[0][1]]);
+  for (let k = Math.floor(-0.5 - x) + 1; ; k++){ const s = (k + 0.5 + x) * half; if (s <= 0) continue; if (s >= L) break; put(s, ((k % 2) + 2) % 2 ? -1 : 1); }
+  out.push([flat[flat.length - 1][0], flat[flat.length - 1][1]]);
+  return out;
+}
+// Path data for a row of bumps: pts alternates node, control, node, control … node.
+function bumpPath(pts, closed){
+  const num = v => (v < 0 ? '' : ' ') + v; let cx = pts[0][0], cy = pts[0][1], d = 'M' + cx + ' ' + cy + 'q';
+  for (let i = 1; i + 1 < pts.length; i += 2){ const c = pts[i], e = pts[i + 1]; d += num(c[0] - cx) + num(c[1] - cy) + num(e[0] - cx) + num(e[1] - cy); cx = e[0]; cy = e[1]; }
+  return (d + (closed ? 'z' : '')).replace('q ', 'q');
+}
+// Path data for separate round marks: one zero-length line each, which a round line end turns into a dot.
+function dotPath(pts){
+  let d = '', cx = 0, cy = 0; const num = v => (v < 0 ? '' : ' ') + v;
+  pts.forEach((p, i) => { d += i ? 'm' + (p[0] - cx) + num(p[1] - cy) + 'l0 0' : 'M' + p[0] + ' ' + p[1] + 'l0 0'; cx = p[0]; cy = p[1]; });
+  return d.replace(/m /g, 'm');
+}
+const half5 = v => Math.max(0.5, Math.round(v * 2) / 2);
+const r2 = v => Math.round(v * 100) / 100;
+
+// The lines a line-kind style draws for a centre line. → { lines: [{ pts, closed, smooth, bumps? }], w, dash?, echo? }
+function styleLines(st, pts, closed, smooth, seed, ph){
+  const a = styleParam(st, 'a'), b = styleParam(st, 'b'), w = st.size, r = rand(seed);
+  const flat = () => flattenPts(pts, closed, smooth);
+  switch (st.sty){
+    case 'dash': return { lines: [{ pts, closed, smooth }], w, dashOf: cap => cap === 'butt' ? [a, b] : [Math.max(0.1, r2(a - w)), b + w] };
+    case 'dot': return { lines: [{ pts, closed, smooth }], w, dashOf: () => [0, a + w] };
+    case 'wavy': case 'zigzag': { const sharp = st.sty === 'zigzag'; return { lines: [{ pts: wavePts(flat(), closed, a, b, ph, sharp), closed, smooth: !sharp }], w }; }
+    case 'scallop': {
+      const m = measureLine(flat()), n = Math.max(1, Math.round(m.len / b)), step = m.len / n, out = [];
+      for (let k = 0; k <= n; k++){ const q = m.at(k * step); out.push([q[0], q[1]]); if (k < n){ const c = m.at((k + 0.5) * step); out.push([c[0] + c[3] * a * 2, c[1] - c[2] * a * 2]); } }
+      return { lines: [{ pts: out, closed, bumps: true }], w };
+    }
+    case 'sketch': case 'scribble': {
+      const scrib = st.sty === 'scribble', m = measureLine(flat()), gap = scrib ? Math.max(10, w * 3) : b, passes = scrib ? b : 1, lines = [];
+      const n = Math.max(closed ? 3 : 1, Math.round(m.len / gap)), step = m.len / n;
+      for (let pass = 0; pass < passes; pass++){
+        const out = [];
+        for (let k = 0; k <= n; k++){
+          if (closed && k === n) break;
+          const q = m.at(k * step), end = !closed && (k === 0 || k === n), amt = (end && !scrib) ? 0 : a * (end ? 0.5 : 1);
+          const dn = (r() * 2 - 1) * amt, dt = (r() * 2 - 1) * amt * 0.4;
+          out.push([q[0] + q[3] * dn + q[2] * dt, q[1] - q[2] * dn + q[3] * dt]);
+        }
+        lines.push({ pts: out, closed, smooth: true });
+      }
+      return { lines, w: scrib ? half5(w * 0.6) : w };
+    }
+    case 'double': { const off = (a + b) / 2; return { lines: [off, -off].map(d => ({ pts: offsetLine(pts, closed, d), closed, smooth })), w: half5(b) }; }
+    case 'outline': {
+      const h = w / 2;
+      if (closed) return { lines: [h, -h].map(d => ({ pts: offsetLine(pts, true, d), closed: true, smooth })), w: half5(a) };
+      const left = offsetLine(pts, false, h), right = offsetLine(pts, false, -h).reverse(), n = pts.length;
+      const tip = (p, q) => { const l = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1; return [p[0] + (p[0] - q[0]) / l * h, p[1] + (p[1] - q[1]) / l * h]; };
+      return { lines: [{ pts: [...left, tip(pts[n - 1], pts[n - 2]), ...right, tip(pts[0], pts[1])], closed: true, smooth: true }], w: half5(a) };
+    }
+    case 'echo': {
+      const n = Math.round(b), echo = [];
+      for (let k = n; k >= 1; k--){ const d = Math.round(a * k * 0.7071); echo.push([d, d, r2(1 - k / (n + 1))]); }
+      return { lines: [{ pts, closed, smooth }], w, echo };
+    }
+    case 'glitch': {
+      const m = measureLine(flat()), step = Math.max(5, Math.min(14, b / 3)), lines = [];
+      for (let s = 0; s < m.len - 0.5;){
+        const e = Math.min(m.len, s + b * (0.5 + r())), dx = r() < 0.65 ? Math.round((r() * 2 - 1) * a) : 0, out = [];
+        const k = Math.max(1, Math.round((e - s) / step));
+        for (let i = 0; i <= k; i++){ const q = m.at(s + (e - s) * i / k); out.push([q[0] + dx, q[1]]); }
+        lines.push({ pts: out, closed: false, smooth: out.length > 2 }); s = e;
+      }
+      return { lines, w };
+    }
+  }
+  return { lines: [{ pts, closed, smooth }], w };
+}
+// Centre line and width along it for the variable-width styles. → { pts, prof } (prof: width multiplier per point)
+function styleProfile(st, pts, closed, smooth, pw){
+  const sty = st.sty, a = styleParam(st, 'a'), b = styleParam(st, 'b'), w = st.size;
+  let centre = pts, base = pw || pts.map(() => 1);
+  if (sty){   // resample so the width can change along the stroke however few points it was drawn with
+    const flat = flattenPts(pts, closed, smooth), m = measureLine(flat);
+    const step = sty === 'ribbon' ? Math.max(6, b / 8) : sty === 'callig' ? Math.max(10, w) : Math.max(8, m.len / 14);
+    const n = Math.max(2, Math.min(90, Math.round(m.len / step)));
+    const src = pw ? measureLine(closed ? [...pts, pts[0]] : pts) : null, srcW = pw ? (closed ? [...pw, pw[0]] : pw) : null;
+    centre = []; base = [];
+    for (let i = 0; i <= n; i++){
+      const q = m.at(m.len * i / n); centre.push([q[0], q[1]]);
+      if (!src) base.push(1);
+      else { const s = src.len * i / n; let j = 1; while (j < src.cum.length - 1 && src.cum[j] < s) j++; const l = src.cum[j] - src.cum[j - 1], t = l ? (s - src.cum[j - 1]) / l : 0; base.push(srcW[j - 1] + (srcW[j] - srcW[j - 1]) * t); }
+    }
+  }
+  const n = centre.length, m = measureLine(centre), ta = taperOf(st, 'ta'), tb = taperOf(st, 'tb'), lf = sty === 'taper' ? a / 100 : 0.3;
+  const nib = sty === 'callig' ? a * Math.PI / 180 : 0, thin = sty === 'callig' ? b / 100 : 0, depth = sty === 'ribbon' ? a / 100 : 0;
+  const prof = centre.map((p, i) => {
+    const t = m.len ? m.cum[i] / m.len : 0; let v = base[i];
+    v *= Math.min(1, ta + (1 - ta) * (t / lf), tb + (1 - tb) * ((1 - t) / lf));
+    if (sty === 'callig'){ const q = centre[Math.min(n - 1, i + 1)], o = centre[Math.max(0, i - 1)]; v *= thin + (1 - thin) * Math.abs(Math.sin(Math.atan2(q[1] - o[1], q[0] - o[0]) - nib)); }
+    if (sty === 'ribbon') v *= 1 - depth * (0.5 - 0.5 * Math.cos(2 * Math.PI * m.cum[i] / b));
+    return v;
+  });
+  return { pts: centre, prof };
+}
+
+// Where in its cycle a stroke's motion is on frame f of F: 0 to 1.
+function motionPhase(st, f, F){ const x = (st.ms === undefined ? 1 : st.ms) * f / Math.max(1, F) + (st.mp || 0); return ((x % 1) + 1) % 1; }
+// What to paint for a stroke on frame f of F. amp is its wiggle amount, seed the document's seed.
+// → [{ d, k, w, c, o?, dash?, off?, cap?, join?, echo? }]   k: 'F' filled region, 'P' filled outline, '' stroked line
+function strokeParts(st, amp, seed, f, F){
+  const fj = st.wf > 1 ? Math.floor(f / st.wf) : f;
+  if (!st.sty && !st.mo && st.sm === undefined){   // nothing that changes the geometry: the original renderer, byte for byte
+    const part = { d: framePath(st, st.j, amp, seed, fj), k: kindOf(st), w: st.size, c: st.color };
+    if (st.o !== undefined) part.o = st.o;
+    if (!part.k){ if (st.cap) part.cap = st.cap; if (st.join) part.join = st.join; }
+    return [part];
+  }
+  const r = rand(seed + st.j * 7919 + fj * 104729);
+  const jit = pts => pts.map(([x, y]) => [Math.round(x + (amp ? (r() * 2 - 1) * amp : 0)), Math.round(y + (amp ? (r() * 2 - 1) * amp : 0))]);
+  const mo = st.mo, ph = mo ? motionPhase(st, f, F) : 0, mi = st.mi !== undefined ? st.mi : MI_DEFAULT, turn = 2 * Math.PI * ph;
+  let c = st.color, o = st.o !== undefined ? st.o : 1, grow = 1;
+  if (mo === 'hue') c = hueShift(c, mi >= 0.975 ? 360 * ph : 180 * mi * Math.sin(turn));
+  if (mo === 'breathe') o = Math.max(0.05, r2(o * (1 - mi * (0.5 - 0.5 * Math.cos(turn)))));
+  if (mo === 'pulse') grow = 1 + 0.6 * mi * Math.sin(turn);
+  const paint = extra => { const p = { c, ...extra }; if (o < 1) p.o = o; return p; };
+  if (st.fill) return [paint({ k: 'F', w: st.size, d: rings(st).map(rg => pathFrom(jit(rg), true, false)).join('') })];
+
+  let pts = st.pts, closed = !!st.closed, smooth = smoothOf(st) > 0, pw = kindOf(st) === 'P' ? st.pw : null;
+  if (pts.length > 1){
+    if (smoothOf(st) > 1) pts = relaxPts(pts, closed, (smoothOf(st) - 1) * 2);
+    if (mo === 'draw'){ const frac = Math.min(1, ph + 1 / Math.max(1, F)); if (frac < 1 - 1e-9){ const cut = cutPts(pts, closed, frac, pw); pts = cut.pts; pw = cut.pw; closed = false; } }
+    if (mo === 'wave' && st.sty !== 'wavy' && st.sty !== 'zigzag' && pts.length > 1){ pts = wavePts(flattenPts(pts, closed, smooth), closed, waveAmp(st), waveLength(st), ph, false); smooth = true; pw = null; }
+  }
+  const kind = pts.length < 2 ? 'line' : styleOf(st).kind === 'line' && !st.sty && pw ? 'outline' : styleOf(st).kind;
+  if (pts.length < 2 || kind === 'line'){
+    const g = pts.length < 2 ? { lines: [{ pts, closed: false, smooth: false }], w: st.size } : styleLines(st, pts, closed, smooth, st.j, mo === 'wave' ? ph : 0);
+    const part = paint({ k: '', w: half5(g.w * grow), d: g.lines.map(l => l.bumps ? bumpPath(jit(l.pts), l.closed) : pathFrom(jit(l.pts), l.closed, l.smooth)).join('') });
+    const round = styleOf(st).round, cap = round ? undefined : st.cap;
+    let dash = g.dashOf ? g.dashOf(cap) : null;
+    if (mo === 'flow'){ if (!dash){ const d = STYLES.dash; dash = [stepTo(d.a.auto(st.size), d.a), stepTo(d.b.auto(st.size), d.b)]; if (cap !== 'butt') dash = [Math.max(0.1, r2(dash[0] - st.size)), dash[1] + st.size]; } part.off = r2(-ph * (dash[0] + dash[1])); if (!part.off) delete part.off; }
+    if (dash) part.dash = dash.map(r2).join(' ');
+    if (cap) part.cap = cap; if (st.join && !round) part.join = st.join;
+    if (g.echo) part.echo = g.echo;
+    return [part];
+  }
+  if (kind === 'dots'){
+    const m = measureLine(flattenPts(pts, closed, smooth)), gap = styleParam(st, 'a'), vary = styleParam(st, 'b') / 100, pick = rand(st.j + 31);
+    const n = Math.max(1, Math.round(m.len / gap)), sizes = vary ? [1, 1 - vary / 2, 1 - vary] : [1], groups = sizes.map(() => []);
+    for (let i = 0; i <= n; i++){ if (closed && i === n) break; const q = m.at(m.len * i / n); groups[Math.floor(pick() * sizes.length)].push([q[0], q[1]]); }
+    return groups.map((g, i) => g.length ? paint({ k: '', w: half5(st.size * sizes[i] * grow), d: dotPath(jit(g)) }) : null).filter(Boolean);
+  }
+  const pr = styleProfile(st, pts, closed, smooth, pw);
+  return [paint({ k: 'P', w: st.size, d: pathFrom(outlineOf(jit(pr.pts), pr.prof, st.size * grow), true, true) })];
+}
+// Every frame of a stroke.
+function strokeFrames(st, amp, seed, F){ const out = []; for (let f = 0; f < F; f++) out.push(strokeParts(st, amp, seed, f, F)); return out; }
+// ── src/lib/doc.js ──
+// The document model: what a project is, how it is validated when it comes from outside (a file, a share link,
+// browser storage) and how older formats are brought forward.
+//
+// Format versions
+//   1  "wiggle-paint" projects (the app's first name). Same shape as v2.
+//   2  { app:'chainpainter', v:2, w, h, bg, amp, fps, frames, seed, anim, cur, layers:[{ name, visible, strokes, amp?, glitch?, opacity? }] }
+//      A stroke's wobble was seeded by its position (layer index, stroke index).
+//   3  Adds per-stroke fields: j (stable wobble seed), sym (symmetry copies), pw (pen pressure), g (group),
+//      k (same element across frames); per-layer locked; and brush (tool settings saved with the project).
+//      Migration from v2 sets j to the value the position formula gave, so old drawings wobble exactly as before.
+//   4  Adds a look to each stroke (opacity, style, motion and the rest: see lib/style.js), and to the document
+//      hold (how many ticks each frame stays up) and loop (how the frames play). Every new field is optional and
+//      its absence means exactly what v3 drew, so older projects open and export unchanged.
+const DOC_VERSION = 4;
+const LOOP_MODES = ['loop', 'pingpong', 'reverse', 'once'];
+const MAX_HOLD = 12;
+const MAX_FRAMES = 12, MIN_FRAMES = 2;
+const CHAINS_ALLOWED = ['ethereum', 'base', 'arbitrum', 'base-sepolia', 'sepolia'];
+
+const inFrame = (st, f) => st.f === undefined || st.f === f;
+// Effective wiggle amount for a layer: its own override, else the document's Amount.
+const layerAmp = (L, doc) => (L && typeof L.amp === 'number') ? L.amp : doc.amp;
+// Layer opacity: undefined means fully opaque. The layer is composited as a whole, so overlapping strokes do not darken each other.
+// A stroke's wiggle: its own amount when it has one, else its layer's.
+const strokeAmp = (st, L, doc) => typeof st.wa === 'number' ? st.wa : layerAmp(L, doc);
+const layerAlpha = L => (L && typeof L.opacity === 'number') ? Math.max(0.05, Math.min(1, L.opacity)) : 1;
+const alphaAttr = a => String(+a.toFixed(2)).replace(/^0\./, '.');
+const newLayer = name => ({ name, visible: true, strokes: [] });
+const newSeed = () => (Math.random() * 0x7fffffff) | 0;
+const legacyKey = (li, i) => li * 100000 + i;
+
+const COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+const safeColor = (c, fallback) => (typeof c === 'string' && COLOR.test(c)) ? c.toLowerCase() : fallback;
+const num = (v, lo, hi, fallback) => (typeof v === 'number' && Number.isFinite(v)) ? Math.max(lo, Math.min(hi, v)) : fallback;
+const int = (v, lo, hi, fallback) => Math.round(num(v, lo, hi, fallback));
+const text = (v, max) => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, max) : '';
+const LIM = { strokes: 20000, points: 5000, coord: 20000, layers: 64, holes: 64, sym: 64 };
+
+function cleanPts(a){
+  if (!Array.isArray(a)) return null;
+  const out = [];
+  for (const p of a.slice(0, LIM.points)){ if (!Array.isArray(p)) return null; const x = num(p[0], -LIM.coord, LIM.coord, NaN), y = num(p[1], -LIM.coord, LIM.coord, NaN); if (Number.isNaN(x) || Number.isNaN(y)) return null; out.push([x, y]); }
+  return out.length ? out : null;
+}
+// Returns a clean stroke, or null if it cannot be drawn. Nothing from outside reaches the SVG except through here:
+// colours are checked against a strict pattern because they are written into the export as attribute values.
+function cleanStroke(s, frames, key){
+  if (!s || typeof s !== 'object') return null;
+  const pts = cleanPts(s.pts); if (!pts) return null;
+  const st = { color: safeColor(s.color, '#161616'), size: Math.round(num(s.size, 0.5, 400, 6) * 2) / 2, pts, closed: !!s.closed, sharp: !!s.sharp };
+  if (s.erase) st.erase = true;
+  if (s.fill){ st.fill = true; if (pts.length < 3) return null; if (Array.isArray(s.holes)){ const hs = s.holes.slice(0, LIM.holes).map(cleanPts).filter(h => h && h.length >= 3); if (hs.length) st.holes = hs; } }
+  if (Number.isInteger(s.f) && s.f >= 0 && s.f < frames) st.f = s.f;
+  st.j = Number.isInteger(s.j) ? s.j : key;
+  if (!s.fill && !s.erase && Array.isArray(s.pw) && s.pw.length === pts.length && s.pw.every(v => typeof v === 'number' && Number.isFinite(v))) st.pw = s.pw.map(v => Math.round(Math.max(0.1, Math.min(2, v)) * 100) / 100);
+  if (Array.isArray(s.sym)){ const ms = s.sym.slice(0, LIM.sym).filter(m => Array.isArray(m) && m.length === 6 && m.every(v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e6)).map(m => m.map(v => Math.round(v * 1e6) / 1e6)); if (ms.length) st.sym = ms; }
+  if (Number.isInteger(s.g) && s.g > 0) st.g = s.g;
+  if (Number.isInteger(s.k) && s.k > 0) st.k = s.k;
+  return Object.assign(st, cleanLook(s, st));
+}
+// Validates and migrates anything that claims to be a project. Throws for things that are not projects at all;
+// repairs or drops individual bad parts otherwise. The result is a fresh v3 document that shares nothing with the input.
+function cleanProject(obj){
+  if (!obj || typeof obj !== 'object' || !['chainpainter', 'wiggle-paint'].includes(obj.app) || !Array.isArray(obj.layers)) throw new Error('Not a ChainPainter project');
+  const v = Number.isInteger(obj.v) ? obj.v : 1;
+  if (v > DOC_VERSION) throw new Error('This project was saved by a newer ChainPainter. Reload the page to update, then open it again.');
+  const frames = int(obj.frames, MIN_FRAMES, MAX_FRAMES, 3);
+  const doc = {
+    app: 'chainpainter', v: DOC_VERSION,
+    name: text(obj.name, 80).replace(/[^\w\- ]+/g, '').slice(0, 40).trim() || 'untitled', desc: text(obj.desc, 500),
+    w: int(obj.w, 16, 4096, 512), h: int(obj.h, 16, 4096, 512), bg: safeColor(obj.bg, '#fbfaf3'),
+    amp: num(obj.amp, 0, 8, 2), fps: int(obj.fps, 2, 16, 8), frames, seed: Number.isInteger(obj.seed) ? obj.seed : newSeed(),
+    anim: !!obj.anim, cur: int(obj.cur, 0, frames - 1, 0),
+    abxChain: CHAINS_ALLOWED.includes(obj.abxChain) ? obj.abxChain : 'ethereum',
+  };
+  const hold = cleanHold(obj.hold, frames); if (hold) doc.hold = hold;
+  if (LOOP_MODES.includes(obj.loop) && obj.loop !== 'loop') doc.loop = obj.loop;
+  let total = 0;
+  doc.layers = obj.layers.slice(0, LIM.layers).map((L, li) => {
+    L = L && typeof L === 'object' ? L : {};
+    const out = { name: text(L.name, 24).trim() || 'Layer ' + (li + 1), visible: L.visible !== false, strokes: [] };
+    if (L.locked) out.locked = true;
+    if (typeof L.amp === 'number' && Number.isFinite(L.amp)) out.amp = num(L.amp, 0, 8, 2);
+    if (L.glitch) out.glitch = true;
+    if (typeof L.opacity === 'number' && L.opacity > 0 && L.opacity < 1) out.opacity = Math.max(0.05, L.opacity);
+    (Array.isArray(L.strokes) ? L.strokes : []).forEach((s, i) => { if (total >= LIM.strokes) return; const st = cleanStroke(s, frames, legacyKey(li, i)); if (st){ out.strokes.push(st); total++; } });
+    return out;
+  });
+  if (!doc.layers.length) doc.layers = [newLayer('Layer 1')];
+  doc.active = int(obj.active, 0, doc.layers.length - 1, doc.layers.length - 1);
+  if (obj.brush && typeof obj.brush === 'object') doc.brush = cleanBrush(obj.brush);
+  return doc;
+}
+// Frame holds: one whole number of ticks per frame. Returns undefined when every frame lasts one tick.
+function cleanHold(h, frames){
+  if (!Array.isArray(h)) return undefined;
+  const out = Array.from({ length: frames }, (_, i) => Number.isInteger(h[i]) ? Math.max(1, Math.min(MAX_HOLD, h[i])) : 1);
+  return out.some(n => n > 1) ? out : undefined;
+}
+function cleanBrush(b){
+  const out = {};
+  if (typeof b.tool === 'string' && /^[a-z]{2,10}$/.test(b.tool)) out.tool = b.tool;
+  const c = safeColor(b.color, null); if (c) out.color = c;
+  if (typeof b.size === 'number') out.size = int(b.size, 1, 40, 6);
+  if (b.look && typeof b.look === 'object'){ const look = cleanLook(b.look, { pts: [[0, 0], [1, 1]], size: out.size || 6 }); if (Object.keys(look).length) out.look = look; }
+  if (b.sym && typeof b.sym === 'object') out.sym = { mode: typeof b.sym.mode === 'string' ? b.sym.mode.slice(0, 10) : 'off', n: int(b.sym.n, 2, 16, 6), cx: num(b.sym.cx, -LIM.coord, LIM.coord, null), cy: num(b.sym.cy, -LIM.coord, LIM.coord, null), guides: b.sym.guides !== false };
+  return out;
+}
+// What gets written to a file, a share link or storage. `brush` is optional editor state that travels with the project.
+function serializeDoc(S, brush){
+  return {
+    app: 'chainpainter', v: DOC_VERSION, name: S.name, desc: S.desc, abxChain: S.abxChain, anim: S.anim, cur: S.cur, w: S.w, h: S.h, bg: S.bg,
+    amp: S.amp, fps: S.fps, frames: S.frames, seed: S.seed, active: S.active,
+    ...(cleanHold(S.hold, S.frames) ? { hold: cleanHold(S.hold, S.frames) } : {}), ...(S.loop && S.loop !== 'loop' ? { loop: S.loop } : {}),
+    layers: S.layers.map(L => ({ name: L.name, visible: L.visible, ...(L.locked ? { locked: true } : {}), strokes: L.strokes,
+      ...(typeof L.amp === 'number' ? { amp: L.amp } : {}), ...(L.glitch ? { glitch: true } : {}), ...(layerAlpha(L) < 1 ? { opacity: layerAlpha(L) } : {}) })),
+    ...(brush ? { brush } : {}),
+  };
+}
+const countStrokes = doc => doc.layers.reduce((n, L) => n + L.strokes.length, 0);
+// ── src/lib/geom.js ──
+// 2D affine helpers. A matrix is [a, b, c, d, e, f] in SVG order: x' = a·x + c·y + e, y' = b·x + d·y + f.
+const M_ID = [1, 0, 0, 1, 0, 0];
+const mMul = (m, n) => [   // m ∘ n: apply n first, then m
+  m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
+  m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+  m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+const mDet = m => m[0] * m[3] - m[1] * m[2];
+function mInv(m){
+  const d = mDet(m); if (!d) return M_ID.slice();
+  return [m[3] / d, -m[1] / d, -m[2] / d, m[0] / d, (m[2] * m[5] - m[3] * m[4]) / d, (m[1] * m[4] - m[0] * m[5]) / d];
+}
+const mApply = (m, p) => [m[0] * p[0] + m[2] * p[1] + m[4], m[1] * p[0] + m[3] * p[1] + m[5]];
+const mTranslate = (dx, dy) => [1, 0, 0, 1, dx, dy];
+function mRotate(theta, cx = 0, cy = 0){   // radians, counter-clockwise in a y-down space means clockwise on screen
+  const c = Math.cos(theta), s = Math.sin(theta);
+  return [c, s, -s, c, cx - c * cx + s * cy, cy - s * cx - c * cy];
+}
+const mScale = (sx, sy, cx = 0, cy = 0) => [sx, 0, 0, sy, cx - sx * cx, cy - sy * cy];
+function mReflect(angle, cx = 0, cy = 0){   // mirror across the line through (cx, cy) at `angle` radians
+  const c = Math.cos(2 * angle), s = Math.sin(2 * angle);
+  return [c, s, s, -c, cx - c * cx - s * cy, cy - s * cx + c * cy];
+}
+const tidy = v => { const r = Math.round(v * 1e6) / 1e6; return Object.is(r, -0) ? 0 : r; };
+const mRound = m => m.map(tidy);
+const mIsIdentity = m => m.every((v, i) => Math.abs(v - M_ID[i]) < 1e-9);
+const mEqual = (m, n, eps = 1e-6) => m.every((v, i) => Math.abs(v - n[i]) <= eps);
+// Uniform scale + rotation/reflection + translation: stroke widths survive it unchanged in shape.
+const mIsSimilarity = (m, eps = 1e-6) => Math.abs(m[0] * m[2] + m[1] * m[3]) < eps && Math.abs(m[0] * m[0] + m[1] * m[1] - m[2] * m[2] - m[3] * m[3]) < eps;
+const mIsIsometry = (m, eps = 1e-6) => mIsSimilarity(m, eps) && Math.abs(Math.abs(mDet(m)) - 1) < eps;
+const mScaleFactor = m => Math.sqrt(Math.abs(mDet(m)));
+// T ∘ m ∘ T⁻¹: the same symmetry expressed after the drawing has been transformed by T.
+const mConj = (T, m) => mMul(mMul(T, m), mInv(T));
+
+// Shortest SVG transform string for a matrix. Rotations print as rotate(deg cx cy) when that is exact and shorter.
+const fmt = v => { let s = String(Math.round(v * 1e4) / 1e4); if (s === '-0') s = '0'; return s.replace(/^(-?)0\./, '$1.'); };
+function svgTransform(m){
+  const full = 'matrix(' + m.map(fmt).join(' ') + ')';
+  const [a, b, c, d, e, f] = m, tol = 2e-6;   // stored matrices are rounded to 6 decimals
+  if (Math.abs(a - d) < tol && Math.abs(b + c) < tol && Math.abs(a * a + b * b - 1) < 1e-5){
+    if (Math.abs(b) < tol && a > 0) return 'translate(' + fmt(e) + ' ' + fmt(f) + ')';
+    const snap = (v, q) => { const r = Math.round(v * q) / q; return Math.abs(v - r) < 2e-3 ? r : v; };
+    const deg = snap(Math.atan2(b, a) * 180 / Math.PI, 100);
+    // centre of rotation: solve (I - R)·c = t
+    const k = (1 - a) * (1 - a) + b * b, cx = snap(((1 - a) * e - b * f) / k, 100), cy = snap((b * e + (1 - a) * f) / k, 100);
+    const short = 'rotate(' + fmt(deg) + (Math.abs(cx) < 5e-5 && Math.abs(cy) < 5e-5 ? '' : ' ' + fmt(cx) + ' ' + fmt(cy)) + ')';
+    // only use it if the printed form reproduces the matrix closely enough (0.05 px anywhere on the canvas)
+    const back = mRotate(Number(fmt(deg)) * Math.PI / 180, Number(fmt(cx)), Number(fmt(cy)));
+    if (short.length < full.length && back.every((v, i) => Math.abs(v - m[i]) < (i < 4 ? 1e-5 : 0.05))) return short;
+  }
+  return full;
+}
+
+const mapPts = (pts, m) => pts.map(p => mApply(m, p));
+const roundPts = pts => pts.map(p => [Math.round(p[0]), Math.round(p[1])]);
+// Every placement of a stroke: the identity plus one matrix per symmetry copy.
+const copiesOf = st => st.sym && st.sym.length ? [M_ID, ...st.sym] : [M_ID];
+const symKey = st => st.sym && st.sym.length ? st.sym.map(m => m.join(',')).join(';') : '';
+
+// ----- bounds -----
+function ptsBBox(pts, box){
+  box = box || [Infinity, Infinity, -Infinity, -Infinity];
+  for (const p of pts){ if (p[0] < box[0]) box[0] = p[0]; if (p[1] < box[1]) box[1] = p[1]; if (p[0] > box[2]) box[2] = p[0]; if (p[1] > box[3]) box[3] = p[1]; }
+  return box;
+}
+// Geometric bounds of a stroke including its symmetry copies (the pen's width is not added).
+function strokeBBox(st, box){
+  box = box || [Infinity, Infinity, -Infinity, -Infinity];
+  for (const m of copiesOf(st)){
+    const id = m === M_ID;
+    ptsBBox(id ? st.pts : mapPts(st.pts, m), box);
+    if (st.holes) for (const h of st.holes) ptsBBox(id ? h : mapPts(h, m), box);
+  }
+  return box;
+}
+const boxValid = b => b[2] >= b[0] && b[3] >= b[1];
+const boxCenter = b => [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+
+// ----- hit testing -----
+function distToSegment(p, a, b){
+  const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+  let t = l2 ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2 : 0; t = Math.max(0, Math.min(1, t));
+  return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
+}
+function pointInRing(p, ring){
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++){
+    const a = ring[i], b = ring[j];
+    if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
+  }
+  return inside;
+}
+function hitSource(st, p, tol){
+  if (st.fill){ let n = pointInRing(p, st.pts) ? 1 : 0; if (st.holes) for (const h of st.holes) if (pointInRing(p, h)) n++; if (n % 2 === 1) return true; }
+  const reach = (st.fill ? 1 : st.size / 2 + lookReach(st)) + tol, pts = st.pts, n = pts.length;
+  if (n === 1) return Math.hypot(p[0] - pts[0][0], p[1] - pts[0][1]) <= reach;
+  for (let i = 0; i + 1 < n; i++) if (distToSegment(p, pts[i], pts[i + 1]) <= reach) return true;
+  return !!(st.closed || st.fill) && distToSegment(p, pts[n - 1], pts[0]) <= reach;
+}
+// Does point p touch the stroke (or any of its symmetry copies)? tol is extra slack in canvas px.
+function hitStroke(st, p, tol = 0){
+  for (const m of copiesOf(st)) if (hitSource(st, m === M_ID ? p : mApply(mInv(m), p), tol)) return true;
+  return false;
+}
+function segsCross(a, b, c, d){
+  const o = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+  return o(a, b, c) !== o(a, b, d) && o(c, d, a) !== o(c, d, b);
+}
+// Does the stroke (any copy) reach into the closed region `poly`? Used for both the marquee (a 4-point poly) and the lasso.
+function strokeTouchesPoly(st, poly){
+  const pb = ptsBBox(poly);
+  for (const m of copiesOf(st)){
+    const pts = m === M_ID ? st.pts : mapPts(st.pts, m), sb = ptsBBox(pts);
+    if (sb[0] > pb[2] || sb[2] < pb[0] || sb[1] > pb[3] || sb[3] < pb[1]) continue;
+    if (pts.some(p => pointInRing(p, poly))) return true;
+    const n = pts.length, last = (st.closed || st.fill) ? n : n - 1;
+    for (let i = 0; i < last; i++){ const a = pts[i], b = pts[(i + 1) % n]; for (let j = 0; j < poly.length; j++) if (segsCross(a, b, poly[j], poly[(j + 1) % poly.length])) return true; }
+    if (st.fill && pointInRing(poly[0], pts)) return true;   // the region sits wholly inside a fill
+  }
+  return false;
+}
+
+// ----- transforming strokes -----
+// Returns a new stroke moved by T. Symmetry copies are re-expressed (T∘m∘T⁻¹) so the whole figure moves together.
+// Pen width scales with the transform. A non-uniform T cannot keep symmetry copies as isometries, so callers
+// should expandSym() first when !mIsSimilarity(T) and the stroke has copies.
+function transformStroke(st, T){
+  const out = { ...st, pts: roundPts(mapPts(st.pts, T)) };
+  if (st.holes) out.holes = st.holes.map(h => roundPts(mapPts(h, T)));
+  if (st.sym && st.sym.length) out.sym = st.sym.map(m => mRound(mConj(T, m)));
+  const k = mScaleFactor(T);
+  if (!st.fill && Math.abs(k - 1) > 1e-9) out.size = Math.max(1, Math.round(st.size * k * 2) / 2);
+  return scaleLook(out, k);
+}
+// Turns one symmetric stroke into independent strokes, one per copy. Each keeps a distinct wobble seed.
+function expandSym(st){
+  if (!st.sym || !st.sym.length) return [st];
+  const { sym, ...rest } = st;
+  return [rest, ...sym.map((m, i) => { const c = { ...rest, pts: roundPts(mapPts(st.pts, m)), j: ((st.j | 0) + (i + 1) * 7919) | 0 }; if (st.holes) c.holes = st.holes.map(h => roundPts(mapPts(h, m))); return c; })];
+}
+// ── src/lib/gif.js ──
+// GIF89a encoder: median-cut palette (256 colours), LZW, loops forever. Pure: takes RGBA frames, returns bytes.
+function medianCut(samples, maxColors){
+  // samples: flat [r,g,b,...]; returns array of [r,g,b]
+  let boxes = [Array.from({ length: samples.length / 3 }, (_, i) => i)];
+  const range = box => { let lo = [255, 255, 255], hi = [0, 0, 0]; for (const i of box) for (let c = 0; c < 3; c++){ const v = samples[i * 3 + c]; if (v < lo[c]) lo[c] = v; if (v > hi[c]) hi[c] = v; } return [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]]; };
+  while (boxes.length < maxColors){
+    let bi = -1, best = 0, bc = 0;
+    boxes.forEach((box, i) => { if (box.length < 2) return; const r = range(box); const m = Math.max(...r); if (m > best){ best = m; bi = i; bc = r.indexOf(m); } });
+    if (bi < 0 || best === 0) break;
+    const box = boxes[bi]; box.sort((a, b) => samples[a * 3 + bc] - samples[b * 3 + bc]);
+    const mid = box.length >> 1; boxes.splice(bi, 1, box.slice(0, mid), box.slice(mid));
+  }
+  return boxes.map(box => { let r = 0, g = 0, b = 0; for (const i of box){ r += samples[i * 3]; g += samples[i * 3 + 1]; b += samples[i * 3 + 2]; } const n = box.length || 1; return [Math.round(r / n), Math.round(g / n), Math.round(b / n)]; });
+}
+function lzwEncode(indices, minCodeSize, push){
+  const clear = 1 << minCodeSize, eoi = clear + 1;
+  let codeSize = minCodeSize + 1, next = eoi + 1, dict = new Map();
+  let acc = 0, nbits = 0, chunk = [];
+  const emit = code => { acc |= code << nbits; nbits += codeSize; while (nbits >= 8){ chunk.push(acc & 255); acc >>>= 8; nbits -= 8; if (chunk.length === 255){ push(255); for (const b of chunk) push(b); chunk = []; } } };
+  emit(clear);
+  let prev = indices[0];
+  for (let i = 1; i < indices.length; i++){
+    const px = indices[i], key = (prev << 8) | px, hit = dict.get(key);
+    if (hit !== undefined){ prev = hit; continue; }
+    emit(prev);
+    if (next < 4096){ dict.set(key, next++); if (next - 1 === (1 << codeSize) && codeSize < 12) codeSize++; }
+    else { emit(clear); dict = new Map(); next = eoi + 1; codeSize = minCodeSize + 1; }
+    prev = px;
+  }
+  emit(prev); emit(eoi);
+  if (nbits > 0) chunk.push(acc & 255);
+  if (chunk.length){ push(chunk.length); for (const b of chunk) push(b); }
+  push(0);
+}
+// frames: [{ data: Uint8ClampedArray (RGBA), width, height }], all the same size. fps sets the frame delay.
+// ticks: how many 1/fps steps each frame stays up (default 1 each). once: play through a single time.
+function encodeGIF(frames, fps, { ticks = null, once = false } = {}){
+  const F = frames.length, W = frames[0].width, H = frames[0].height;
+  const samples = []; const step = Math.max(1, Math.floor((W * H * F) / 40000));
+  for (const fr of frames) for (let i = 0; i < fr.data.length; i += 4 * step){ samples.push(fr.data[i], fr.data[i + 1], fr.data[i + 2]); }
+  const pal = medianCut(samples, 256); while (pal.length < 256) pal.push([0, 0, 0]);
+  const nearest = new Map();
+  const idx = (r, g, b) => { const key = ((r >> 2) << 12) | ((g >> 2) << 6) | (b >> 2); let v = nearest.get(key); if (v !== undefined) return v; let best = 0, bd = Infinity; for (let i = 0; i < pal.length; i++){ const d = (pal[i][0] - r) ** 2 + (pal[i][1] - g) ** 2 + (pal[i][2] - b) ** 2; if (d < bd){ bd = d; best = i; } } nearest.set(key, best); return best; };
+  const out = []; const push = b => out.push(b); const u16 = v => { push(v & 255); push((v >> 8) & 255); };
+  for (const c of 'GIF89a') push(c.charCodeAt(0));
+  u16(W); u16(H); push(0xF7); push(0); push(0);
+  for (const c of pal){ push(c[0]); push(c[1]); push(c[2]); }
+  if (F > 1 && !once){ push(0x21); push(0xFF); push(11); for (const c of 'NETSCAPE2.0') push(c.charCodeAt(0)); push(3); push(1); u16(0); push(0); }
+  frames.forEach((fr, fi) => {
+    const delay = Math.max(2, Math.round(100 * (ticks ? ticks[fi] : 1) / fps));
+    const n = W * H, ind = new Uint8Array(n), d = fr.data;
+    for (let i = 0; i < n; i++) ind[i] = idx(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]);
+    push(0x21); push(0xF9); push(4); push(0x04); u16(F > 1 ? delay : 0); push(0); push(0);
+    push(0x2C); u16(0); u16(0); u16(W); u16(H); push(0);
+    push(8); lzwEncode(ind, 8, push);
+  });
+  push(0x3B);
+  return Uint8Array.from(out);
+}
+// ── src/lib/glitch.js ──
+// Glitch (per layer): two colour-split ghosts behind the layer and two displaced slices on top, re-rolled every
+// frame. Pure numbers, shared by the canvas preview, the GIF and the exported SVG.
+
+const GLITCH_R = '#f00', GLITCH_C = '#0ff', GLITCH_BANDS = 3;
+// Three bands spread over the layer's own height, so slices always cut through the drawing.
+function glitchBands(doc, li){
+  const r = rand(doc.seed + li * 7919 + 17); let lo = Infinity, hi = -Infinity;
+  for (const st of doc.layers[li].strokes){ if (st.erase) continue; const b = strokeBBox(st); if (b[1] < lo) lo = b[1]; if (b[3] > hi) hi = b[3]; }
+  if (!(hi > lo)){ lo = 0; hi = doc.h; }
+  lo = Math.max(0, Math.floor(lo)); hi = Math.min(doc.h, Math.ceil(hi)); const span = Math.max(24, hi - lo);
+  return Array.from({ length: GLITCH_BANDS }, (_, i) => {
+    const h = Math.max(6, Math.round(span * (0.07 + r() * 0.09)));
+    return { y: Math.max(0, Math.min(doc.h - h, Math.round(lo + span * (i + 0.15 + r() * 0.7) / GLITCH_BANDS - h / 2))), h };
+  });
+}
+function glitchFrame(doc, li, f){
+  const r = rand(doc.seed + li * 7919 + (f + 1) * 104729);
+  const a = 2 + Math.round(r() * Math.max(2, doc.w / 128));   // ghost offset, canvas px
+  const first = Math.floor(r() * GLITCH_BANDS), shift = () => (r() < 0.5 ? -1 : 1) * Math.round(doc.w * (0.02 + r() * 0.06));
+  return { a, slices: [{ b: first, dx: shift() }, { b: (first + 1) % GLITCH_BANDS, dx: shift() }] };
+}
+// ── src/lib/history.js ──
+// Undo / redo as a list of document states that share everything they can.
+//
+// A state is { ...settings, layers: [{ ...layer settings, strokes: [stroke, …] }] }. Stroke objects are never
+// changed once they are in a layer (an edit makes a new object), so two states that both contain a stroke hold the
+// same object, and a layer that did not change between two states holds the same strokes array. One step therefore
+// costs one array of references for each layer that changed, not a copy of the drawing.
+const KEYS = ['w', 'h', 'bg', 'amp', 'fps', 'frames', 'anim', 'hold', 'loop'];   // hold is an array that is replaced, never edited
+const LAYER_KEYS = ['name', 'visible', 'locked', 'amp', 'glitch', 'opacity'];
+const sameRefs = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+function snapshotOf(state, prev){
+  const snap = { active: state.active, cur: state.cur };
+  for (const k of KEYS) snap[k] = state[k];
+  snap.layers = state.layers.map((L, i) => {
+    const out = {}; for (const k of LAYER_KEYS) if (L[k] !== undefined) out[k] = L[k];
+    const before = prev && prev.layers[i];
+    const reuse = before && sameRefs(before.strokes, L.strokes) ? before.strokes : (prev && prev.layers.find(p => sameRefs(p.strokes, L.strokes)));
+    out.strokes = reuse ? (reuse.strokes || reuse) : L.strokes.slice();
+    return out;
+  });
+  return snap;
+}
+function sameState(a, b){
+  if (!a || !b || a.layers.length !== b.layers.length) return false;
+  for (const k of KEYS) if (a[k] !== b[k]) return false;
+  return a.layers.every((L, i) => { const M = b.layers[i]; return L.strokes === M.strokes && LAYER_KEYS.every(k => L[k] === M[k]); });
+}
+class History {
+  constructor(limit = 200){ this.limit = limit; this.stack = []; this.i = -1; }
+  // Start over from this state (new project, opened file).
+  reset(state){ this.stack = [snapshotOf(state, null)]; this.i = 0; }
+  // Record the state after a change. Returns false when nothing undoable changed.
+  commit(state){
+    const snap = snapshotOf(state, this.stack[this.i]);
+    if (sameState(snap, this.stack[this.i])) { this.stack[this.i].active = snap.active; this.stack[this.i].cur = snap.cur; return false; }
+    this.stack.length = this.i + 1; this.stack.push(snap);
+    if (this.stack.length > this.limit) this.stack.shift();
+    this.i = this.stack.length - 1; return true;
+  }
+  // Replace the newest state instead of adding one (used to fold a run of small nudges into a single step).
+  amend(state){ if (this.i < 1) return this.commit(state); this.stack.length = this.i + 1; this.stack[this.i] = snapshotOf(state, this.stack[this.i - 1]); return true; }
+  get canUndo(){ return this.i > 0; }
+  get canRedo(){ return this.i < this.stack.length - 1; }
+  undo(){ return this.canUndo ? this.stack[--this.i] : null; }
+  redo(){ return this.canRedo ? this.stack[++this.i] : null; }
+  // Rough memory held by the history, in array slots (references). For the performance report and tests.
+  get slots(){ const seen = new Set(); let n = 0; for (const s of this.stack) for (const L of s.layers) if (!seen.has(L.strokes)){ seen.add(L.strokes); n += L.strokes.length; } return n; }
+}
+// Apply a recorded state to the live document. The live layers get their own arrays so later edits never reach into history.
+function restoreState(S, snap){
+  for (const k of KEYS) S[k] = snap[k];
+  S.layers = snap.layers.map(L => ({ ...L, strokes: L.strokes.slice() }));
+  S.active = Math.max(0, Math.min(S.layers.length - 1, snap.active | 0));
+  S.cur = Math.max(0, Math.min(S.frames - 1, snap.cur | 0));
+}
 // ── src/lib/optimize.js ──
 // Size optimisation: redraw freehand strokes and fills with fewer points (and, for wobble-only pieces, fewer
-// frames) until the export fits a target size. Never changes the document it is given: it returns a new one that
+// frames) until the export fits a target size. A stroke keeps its style, motion and every other look setting: only
+// its points are thinned, so nothing an artist chose is ever removed to save space. Never changes the document it is given: it returns a new one that
 // shares every stroke it did not need to touch, so the original stays available for comparison and for undo.
 
 function thin(st, eps){
@@ -1250,7 +1663,9 @@ function thinDoc(doc, eps){
 const OPTIMIZE_STEPS = [2, 3, 4, 6, 'frame', 'frame', 'frame', 8, 12];
 // sizeOf(doc) → exported bytes. Returns { doc, bytes, before, eps, frames } for the first step that fits, else the smallest reached.
 function optimizeDoc(doc, target, sizeOf){
-  const before = sizeOf(doc), drawn = doc.layers.some(L => L.strokes.some(st => st.f !== undefined));
+  // Frames are only ever dropped from a piece whose frames are all alike. Drawn frames, frame holds, a loop mode and
+  // stroke motion all depend on the number of frames, so with any of those the timing is left exactly as it is.
+  const before = sizeOf(doc), drawn = !!doc.hold || (!!doc.loop && doc.loop !== 'loop') || doc.layers.some(L => L.strokes.some(st => st.f !== undefined || st.mo || st.wf));
   let best = { doc, bytes: before, before, eps: 0, frames: doc.frames };
   if (before <= target) return best;
   let frames = doc.frames, eps = 0;
@@ -1381,6 +1796,34 @@ function groupSelection(layers, sel, on){
   });
   return { layers: out, sel: next };
 }
+
+// ----- appearance -----
+// Changes how the selected strokes look without touching their points. patch: { field: value }, where undefined
+// puts a field back to its default (see withLook). linked: also change the same elements on other frames.
+// Each stroke keeps only what applies to its own kind, so one patch can be given to lines, fills and erasers alike.
+function restyleSelection(layers, sel, patch, { linked = false } = {}){
+  const targets = new Set(sel);
+  if (linked){
+    const ks = new Set(); for (const st of sel) if (st.k) ks.add(st.k);
+    if (ks.size) for (const L of layers) if (!L.locked) for (const st of L.strokes) if (st.k && ks.has(st.k)) targets.add(st);
+  }
+  const next = new Set(), same = (a, b) => a.color === b.color && a.size === b.size && LOOK_KEYS.every(k => a[k] === b[k]);
+  const out = rebuild(layers, st => {
+    if (!targets.has(st)) return st;
+    const c = withLook(st, patch), r = same(c, st) ? st : c;
+    if (sel.has(st)) next.add(r);
+    return r === st ? st : [r];
+  });
+  return { layers: out, sel: next };
+}
+// The whole look of `from` (colour, width and every look setting), as a patch for restyleSelection.
+function lookPatch(from){
+  const patch = { color: from.color, size: from.size }, look = lookOf(from);
+  for (const k of LOOK_KEYS) patch[k] = look[k];
+  return patch;
+}
+// A patch that puts every look setting back to its default. Colour and width stay.
+const resetPatch = () => Object.fromEntries(LOOK_KEYS.map(k => [k, undefined]));
 
 // ----- clipboard -----
 const CLIP_TAG = 'chainpainter-clip';
@@ -1604,6 +2047,58 @@ function structured(mats){
   for (const m of order.slice(1)){ const i = rest.findIndex(n => close(m, n)); if (i < 0) return null; rest.splice(i, 1); }
   return rest.length ? null : { levels, order };
 }
+// ── src/lib/timeline.js ──
+// Frames and time: the order the frames play in, how long each one stays up, and edits to the list of frames.
+// Pure functions shared by the editor's playback, the GIF and the exported SVG, so all three keep the same timing.
+
+// How many ticks (one tick is 1/fps seconds) frame f stays up.
+const holdOf = (doc, f) => (doc.hold && doc.hold[f] > 1) ? doc.hold[f] : 1;
+// The frames in the order they play, each with its ticks. range [first, last] limits it to part of the animation
+// (the editor's "play selection"); the export always plays every frame.
+function playSeq(doc, F = doc.frames, range){
+  let idx = Array.from({ length: F }, (_, i) => i);
+  if (range) idx = idx.filter(i => i >= range[0] && i <= range[1]);
+  if (doc.loop === 'reverse') idx.reverse();
+  else if (doc.loop === 'pingpong' && idx.length > 2) idx = idx.concat(idx.slice(1, -1).reverse());
+  return idx.map(f => ({ f, n: holdOf(doc, f) }));
+}
+const seqTicks = seq => seq.reduce((a, s) => a + s.n, 0);
+// The frame showing at a tick. once: the animation stops on its last frame instead of starting again.
+function frameAtTick(seq, tick, once){
+  const total = seqTicks(seq); let t = once ? Math.max(0, Math.min(tick, total - 1)) : ((tick % total) + total) % total;
+  for (const s of seq){ if (t < s.n) return s.f; t -= s.n; }
+  return seq[seq.length - 1].f;
+}
+// The first tick at which frame f shows (0 if it never does).
+function tickOfFrame(seq, f){ let t = 0; for (const s of seq){ if (s.f === f) return t; t += s.n; } return 0; }
+
+// Rebuilds the list of frames. order[i] names the old frame that becomes frame i, or is null for a new empty frame.
+// An old frame named twice is duplicated: the copies share a link id, so the Select tool can change the same
+// element on every frame at once. An old frame that is not named is deleted along with its strokes. Strokes that
+// show on every frame are left alone. Returns { layers: [strokes array per layer], hold, frames } and never edits
+// a stroke or an array in place; a layer that did not change comes back as the very same array.
+function reframe(layers, hold, order){
+  const where = new Map(); order.forEach((old, i) => { if (old != null){ if (!where.has(old)) where.set(old, []); where.get(old).push(i); } });
+  let k = maxId(layers, 'k');
+  const out = layers.map(L => {
+    let changed = false; const res = [];
+    for (const st of L.strokes){
+      if (st.f === undefined){ res.push(st); continue; }
+      const to = where.get(st.f);
+      if (!to){ changed = true; continue; }
+      if (to.length === 1){ if (to[0] === st.f) res.push(st); else { changed = true; res.push({ ...st, f: to[0] }); } continue; }
+      changed = true; const src = st.k ? st : { ...st, k: ++k };
+      for (const i of to) res.push(i === st.f && src === st ? st : { ...src, f: i });
+    }
+    return changed ? res : L.strokes;
+  });
+  const h = order.map(old => old == null ? 1 : holdOf({ hold }, old));
+  return { layers: out, hold: h.some(n => n > 1) ? h : undefined, frames: order.length };
+}
+// What is on the given frames, for the frame clipboard: [{ hold, items: [[layer index, stroke], …] }]
+function copyFrames(layers, hold, frames){
+  return frames.map(f => ({ hold: holdOf({ hold }, f), items: layers.flatMap((L, li) => L.strokes.filter(st => st.f === f).map(st => [li, st])) }));
+}
 // ── src/lib/svg.js ──
 // The exported SVG. Self-contained SMIL animation: the drawing is written once per frame as a frame group and one
 // <animate> per group toggles which is displayed. Frame 0 is the static fallback.
@@ -1613,12 +2108,18 @@ function structured(mats){
 // kaleidoscope stroke costs its path data once plus a handful of references shared by the whole run of strokes.
 // Eraser strokes cut only what was drawn before them on their layer: each run of eraser strokes becomes a <mask>
 // around everything the layer held up to that point, which is exactly what the canvas does.
+//
+// Stroke styles and motion add nothing to that scheme. A style is geometry plus a few plain attributes on the
+// path (opacity, dashes, line ends), and motion is the same stroke drawn differently on each frame, so the frame
+// switch stays the only animation in the file. Frame holds and the loop modes only change that switch's timing.
 
 // Does the piece move? Only layers that are visible and have something painted count.
 function isAnimated(doc){
   if (doc.frames < 2) return false;
-  return doc.layers.some(L => L.visible && L.strokes.some(st => !st.erase) && (layerAmp(L, doc) > 0 || L.glitch || L.strokes.some(st => st.f !== undefined)));
+  return doc.layers.some(L => L.visible && L.strokes.some(st => !st.erase) && (L.glitch || L.strokes.some(st => st.f !== undefined || !!st.mo || strokeAmp(st, L, doc) > 0)));
 }
+// What to paint for a stroke on every frame, computed from the document (the editor passes a cached version instead).
+const partsFor = doc => (st, L) => strokeFrames(st, strokeAmp(st, L, doc), doc.seed, doc.frames);
 // A layer's strokes on frame f, split into alternating paint / erase blocks in drawing order.
 function layerBlocks(strokes, f){
   const blocks = [];
@@ -1639,32 +2140,43 @@ function symRuns(items){
   }
   return out;
 }
-function colourRuns(items, colored){   // items: [{ st, d }]
+const partAttrs = p => (p.o !== undefined && p.o < 1 ? ` opacity="${alphaAttr(p.o)}"` : '') + (p.dash ? ` stroke-dasharray="${p.dash}"` : '')
+  + (p.off ? ` stroke-dashoffset="${p.off}"` : '') + (p.cap ? ` stroke-linecap="${p.cap}"` : '') + (p.join ? ` stroke-linejoin="${p.join}"` : '');
+function colourRuns(items, colored, echoId){   // items: [{ st, parts }]
   let out = '', cur = null;
-  for (const { st, d } of items){
-    const kind = kindOf(st), key = kind ? kind + st.color : (colored ? st.color : '') + '|' + st.size;
+  for (const { parts } of items) for (const p of parts){
+    const key = p.k ? p.k + p.c : (colored ? p.c : '') + '|' + p.w;
     if (key !== cur){
       if (cur !== null) out += '</g>';
-      out += kind === 'F' ? `<g fill="${st.color}" fill-rule="evenodd" stroke="${st.color}" stroke-width="2">`
-        : kind === 'P' ? `<g fill="${st.color}" stroke="${st.color}" stroke-width="2">`
-        : `<g${colored ? ` stroke="${st.color}"` : ''} stroke-width="${st.size}">`;
+      out += p.k === 'F' ? `<g fill="${p.c}" fill-rule="evenodd" stroke="${p.c}" stroke-width="2">`
+        : p.k === 'P' ? `<g fill="${p.c}" stroke="${p.c}" stroke-width="2">`
+        : `<g${colored ? ` stroke="${p.c}"` : ''} stroke-width="${p.w}">`;
       cur = key;
     }
-    out += `<path d="${d}"/>`;
+    const el = `<path d="${p.d}"${partAttrs(p)}/>`;
+    if (!p.echo){ out += el; continue; }
+    // Echo: the stroke once, and fading copies of it behind, each a reference rather than the path again.
+    const id = echoId();
+    out += p.echo.map(e => `<use href="#${id}" x="${e[0]}" y="${e[1]}" opacity="${alphaAttr(e[2])}"/>`).join('') + `<g id="${id}">${el}</g>`;
   }
   return cur === null ? '' : out + '</g>';
 }
-// pathsOf(stroke, layer) → one path string per frame. The app passes a cached version; tests can pass framePaths.
-function buildSVG(doc, pathsOf){
+// partsOf(stroke, layer) → for each frame, the parts to paint (see strokeParts in lib/style.js). A plain path string
+// per frame is also accepted and painted as the stroke's own colour and width.
+function buildSVG(doc, partsOf = partsFor(doc)){
   const animated = isAnimated(doc), F = animated ? doc.frames : 1;
-  const dur = (F / doc.fps).toFixed(3);
+  const seq = playSeq(doc, F), ticks = seqTicks(seq), once = doc.loop === 'once';
+  const even = seq.every(s => s.n === 1), plain = even && !once && seq.every((s, i) => s.f === i);
+  const dur = (ticks / doc.fps).toFixed(3);
   const layers = doc.layers.map((L, li) => ({ L, li })).filter(x => x.L.visible && x.L.strokes.some(st => !st.erase));
-  let defs = '', body = '', ids = 0;
+  let defs = '', body = '', ids = 0, echoes = 0;
   const usedBands = new Set();   // "layer:band" clip paths the glitch slices reference
-  const emit = (items, colored) => {   // items: [{ st, d }] in paint order
+  const echoId = () => 'e' + (++echoes);
+  const partsAt = (st, L, f) => { const p = partsOf(st, L)[f]; return typeof p === 'string' ? [{ d: p, k: kindOf(st), w: st.size, c: st.color }] : p; };
+  const emit = (items, colored) => {   // items: [{ st, parts }] in paint order
     let out = '';
     for (const [run, mats] of symRuns(items.map(x => x.st))){
-      const part = colourRuns(items.splice(0, run.length), colored);
+      const part = colourRuns(items.splice(0, run.length), colored, echoId);
       if (!mats.length){ out += part; continue; }
       let id = 's' + (++ids), single = part.indexOf('<g', 1) < 0;   // one colour group: the id goes straight on it
       let cur = single ? `<g id="${id}"` + part.slice(2) : `<g id="${id}">${part}</g>`;
@@ -1681,7 +2193,7 @@ function buildSVG(doc, pathsOf){
     let frame = '', pending = [];
     const flush = () => { frame += emit(pending, true); pending = []; };
     layers.forEach(({ L, li }) => {
-      const blocks = layerBlocks(L.strokes, f), withD = b => b.items.map(st => ({ st, d: pathsOf(st, L)[f] }));
+      const blocks = layerBlocks(L.strokes, f), withD = b => b.items.map(st => ({ st, parts: partsAt(st, L, f) }));
       const hasPaint = blocks.some(b => !b.erase), glitch = L.glitch && hasPaint, alpha = layerAlpha(L);
       const erasing = blocks.some((b, i) => b.erase && i > 0);   // an eraser with something before it to cut
       if (!hasPaint) return;
@@ -1706,8 +2218,10 @@ function buildSVG(doc, pathsOf){
     });
     flush();
     if (animated){
-      const vis = Array.from({ length: F }, (_, k) => k === f ? 'inline' : 'none').join(';');
-      body += `<g${f ? ' display="none"' : ''}><animate attributeName="display" values="${vis}" dur="${dur}s" calcMode="discrete" repeatCount="indefinite"/>${frame}</g>`;
+      // One switch per frame: which steps of the playing order show it. Steps of different lengths add keyTimes.
+      const vis = (plain ? Array.from({ length: F }, (_, k) => k === f) : seq.map(s => s.f === f)).map(on => on ? 'inline' : 'none').join(';');
+      let at = 0; const times = even ? '' : ` keyTimes="${seq.map(s => { const t = at / ticks; at += s.n; return String(+t.toFixed(4)); }).join(';')}"`;
+      body += `<g${seq[0].f !== f ? ' display="none"' : ''}><animate attributeName="display" values="${vis}"${times} dur="${dur}s" calcMode="discrete" repeatCount="${once ? '1" fill="freeze' : 'indefinite'}"/>${frame}</g>`;
     } else body += frame;
   }
   if (usedBands.size){

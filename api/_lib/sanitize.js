@@ -8,6 +8,7 @@
 const NUM = /^-?(?:\d{1,7}(?:\.\d{0,6})?|\.\d{1,6})$/, COLOR = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 const ID = /^[a-z][a-z0-9]{0,15}$/, REF = /^url\(#([a-z][a-z0-9]{0,15})\)$/, HREF = /^#([a-z][a-z0-9]{0,15})$/;
 const PATH = /^[MmLlHhVvCcSsQqTtAaZz0-9.,\s-]*$/, NUMS = /^-?[\d.]+(?:[\s,]+-?[\d.]+)*$/;
+const DASH = /^\d{1,4}(?:\.\d{1,3})?(?: \d{1,4}(?:\.\d{1,3})?){0,7}$/;
 const TRANSFORM = /^(?:(?:matrix|translate|rotate|scale)\(-?[\d.]+(?:[\s,]+-?[\d.]+){0,5}\)\s?){1,4}$/;
 const num = v => NUM.test(v), paint = v => v === 'none' || COLOR.test(v), oneOf = (...xs) => v => xs.includes(v);
 const unit = v => NUM.test(v) && Number(v) >= 0 && Number(v) <= 1, ref = v => REF.test(v);
@@ -18,14 +19,16 @@ const ELEMENTS = {
   svg: { attrs: { xmlns: v => v === 'http://www.w3.org/2000/svg', viewBox: v => /^0 0 \d{1,4} \d{1,4}$/.test(v), width: v => /^\d{1,4}$/.test(v), height: v => /^\d{1,4}$/.test(v), ...PAINT }, kids: ['defs', 'rect', 'g', 'path', 'use'] },
   defs: { attrs: {}, kids: ['mask', 'filter', 'clipPath', 'g', 'path'] },
   g: { attrs: { id: v => ID.test(v), ...PAINT, mask: ref, 'clip-path': ref, filter: ref, display: oneOf('none', 'inline'), transform: v => TRANSFORM.test(v) }, kids: ['g', 'path', 'use', 'rect', 'animate'] },
-  path: { attrs: { d: v => PATH.test(v), ...PAINT }, kids: [] },
+  path: { attrs: { d: v => PATH.test(v), ...PAINT, 'stroke-dasharray': v => DASH.test(v), 'stroke-dashoffset': num }, kids: [] },
   rect: { attrs: { ...BOX, fill: paint }, kids: [] },
-  use: { attrs: { href: v => HREF.test(v), x: num, y: num, transform: v => TRANSFORM.test(v), filter: ref, 'clip-path': ref, mask: ref }, kids: [] },
+  use: { attrs: { href: v => HREF.test(v), x: num, y: num, opacity: unit, transform: v => TRANSFORM.test(v), filter: ref, 'clip-path': ref, mask: ref }, kids: [] },
   mask: { attrs: { id: v => ID.test(v) }, kids: ['rect', 'g', 'path', 'use'] },
   clipPath: { attrs: { id: v => ID.test(v) }, kids: ['rect', 'path'] },
   filter: { attrs: { id: v => ID.test(v), filterUnits: oneOf('userSpaceOnUse'), ...BOX }, kids: ['feColorMatrix'] },
   feColorMatrix: { attrs: { values: v => NUMS.test(v) && v.length < 200 }, kids: [] },
-  animate: { attrs: { attributeName: oneOf('display'), values: v => /^(?:inline|none)(?:;(?:inline|none)){0,63}$/.test(v), dur: v => /^\d{1,3}(?:\.\d{1,3})?s$/.test(v), calcMode: oneOf('discrete'), repeatCount: oneOf('indefinite') }, kids: [] },
+  animate: { attrs: { attributeName: oneOf('display'), values: v => /^(?:inline|none)(?:;(?:inline|none)){0,63}$/.test(v), dur: v => /^\d{1,3}(?:\.\d{1,3})?s$/.test(v), calcMode: oneOf('discrete'), repeatCount: oneOf('indefinite', '1'),
+    // frames held for different lengths of time: when each step starts, as a share of the loop; and resting on the last frame of a piece that plays once
+    keyTimes: v => /^0(?:;0?\.\d{1,4}){0,63}$/.test(v), fill: oneOf('freeze') }, kids: [] },
 };
 export const SVG_MAX_BYTES = 131072, SVG_MAX_ELEMENTS = 60000, SVG_MAX_DEPTH = 48, SVG_MAX_EXPANDED = 600000;
 const TAG = /<(\/?)([A-Za-z][A-Za-z0-9]*)((?:\s[A-Za-z][A-Za-z0-9:-]*="[^"<>&\\]*")*)\s?(\/?)>/y, ATTR = /\s([A-Za-z][A-Za-z0-9:-]*)="([^"]*)"/g;
@@ -70,7 +73,13 @@ export function sanitizeSVG(input){
     if (tag === 'path' && !seen.has('d')) return no('path without data');
     if (tag === 'use' && !seen.has('href')) return no('use without a target');
     if ((tag === 'mask' || tag === 'clipPath' || tag === 'filter') && !seen.has('id')) return no(tag + ' without an id');
-    if (tag === 'animate'){ if (seen.size !== 5) return no('incomplete animate'); animated = true; }
+    if (tag === 'animate'){
+      if (!['attributeName', 'values', 'dur', 'calcMode', 'repeatCount'].every(k => seen.has(k))) return no('incomplete animate');
+      const steps = rawAttrs.match(/ values="([^"]*)"/)[1].split(';').length, times = rawAttrs.match(/ keyTimes="([^"]*)"/);
+      if (times){ const t = times[1].split(';').map(Number); if (t.length !== steps || t.some((x, i) => i && !(x > t[i - 1]))) return no('bad value for animate keyTimes'); }
+      if (seen.has('fill') !== / repeatCount="1"/.test(rawAttrs)) return no('bad value for animate fill');   // freeze belongs to a piece that plays once, and only to it
+      animated = true;
+    }
     if (parent) parent.kids.push(node); else root = node;
     if (selfClose) out += text + '/>';
     else { if (stack.length >= SVG_MAX_DEPTH) return no('nested too deeply'); stack.push(node); out += text + '>'; }
