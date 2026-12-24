@@ -11,7 +11,11 @@ Live at <https://www.chainpainter.app/>.
 - **Symmetry brush**: mirror (vertical, horizontal), four-way, diagonal, radial (2 to 16 arms) and kaleidoscope, with a movable centre and on-canvas guides. Works with every drawing tool.
 - **Select tool**: click, marquee or lasso; move, scale, rotate, flip; group and ungroup; bring forward and send backward; copy, cut, paste and duplicate; move to another layer; snapping.
 - Layers with hide, lock, reorder, rename, per-layer opacity, per-layer wiggle amount and a glitch effect.
-- **Frame-by-frame** mode with a frame strip, onion skin and strokes that can span all frames.
+- **Stroke styles**: 16 ways to draw a line (solid, dashed, dotted, tapered, calligraphy, sketch, double line, outline, wavy, zigzag, scalloped, beaded, ribbon, scribble, echo, glitch) in a small library with moving previews, favourites and your own presets. The chosen style goes on new strokes.
+- **Motion** per stroke on top of the wiggle: pulse, flowing dashes, travelling wave, colour cycle, draw-on and breathe, each with strength, speed and a starting point. Every motion loops exactly.
+- **Stroke inspector**: select strokes and change their colour, width, opacity, style, smoothing, ends and corners, wiggle and motion. The points you drew are never changed, so every setting can be changed back. Copy a look from one stroke to another, reset it, or apply it to the same element on every frame.
+- **Frame-by-frame** mode with a **timeline**: a thumbnail for each frame, drag to reorder, select several with Shift or Ctrl/⌘, duplicate, copy, paste, insert and delete, a draggable playhead, and a menu on right-click or long press. A frame can be **held** for up to 12 frame times without storing its artwork again. Playback loops, goes back and forth (ping-pong), runs in reverse or plays once.
+- **Onion skin** for the frames before and after, each with its own colour, count (1 to 3) and a shared opacity. It is only ever drawn in the editor.
 - Palette with your own colours (the **+** swatch) and saved swatch setups.
 - Stylus pressure with three curves, palm rejection and a pen-only mode.
 
@@ -33,7 +37,7 @@ Live at <https://www.chainpainter.app/>.
 |---|---|
 | `index.html` | The editor. One generated file, committed, served as is. Do not edit it by hand. |
 | `src/index.html`, `src/styles.css` | The editor's markup and styles. |
-| `src/lib/*.js` | Pure modules with no DOM: document model, paths, symmetry, selection geometry, history, storage, optimisation. Shared by the editor, the tests and the gallery server. |
+| `src/lib/*.js` | Pure modules with no DOM: document model, paths, stroke styles and motion (`style.js`), frame timing (`timeline.js`), symmetry, selection geometry, history, storage, optimisation. Shared by the editor, the tests and the gallery server. |
 | `src/app/NN-*.js` | Editor fragments, joined in file-name order into one scope. |
 | `src/mint/mint.js` | The mint panel: wallet connection, ABX calls, gallery reporting. Ships its own keccak-256 and ABI encoder. |
 | `scripts/build.mjs` | Builds `index.html` from `src/`. |
@@ -169,3 +173,17 @@ In the red tier, **Fit to 48 KB** re‑simplifies strokes (and drops frames if i
 ## How the export works
 
 Each stroke's points are offset by a seeded random amount per frame (the same seed drives the on‑screen preview and the export, so what you see is what you get). The drawing is written once per frame as a group, and one `<animate attributeName="display">` per group flips between them at the chosen speed with `calcMode="discrete"`; the first group doubles as the static fallback. Strokes are stored as compact relative paths (`q` then `t` shorthand curves), consecutive strokes of the same colour and width share a group, and eraser strokes become a per‑layer, per‑frame `<mask>` rather than being baked into the paths.
+
+### Stroke styles, motion and timing in the file
+
+A stroke stores the points it was drawn with, plus a few optional settings beside them (style, style settings, opacity, ends, smoothing, its own wiggle, one motion). A stroke with none of them is written exactly as before, so drawings made before these features existed export byte for byte the same. The project format is version 4; versions 1 to 3 open unchanged.
+
+Nothing here adds a new animation technique to the file. A style is turned into ordinary path data and a few presentation attributes (`stroke-dasharray`, `stroke-dashoffset`, `opacity`, `stroke-linecap`, `stroke-linejoin`), and a motion is the same stroke drawn slightly differently on each frame, switched by the one `<animate attributeName="display">` per frame the export already used. Echo copies are `<use>` references to a single path. There are no fonts, images, filters beyond the existing glitch effect, scripts or external references, and nothing is rasterised.
+
+- **Deterministic.** Anything that looks random (sketch, scribble, glitch, beads) comes from the stroke's stored seed. The same project always exports the same bytes.
+- **Seamless.** A motion's phase is `speed × frame / frames + start`, so the frame after the last is the first again.
+- **Frame holds** add a `keyTimes` list to each frame's switch. The artwork of a held frame is still written once. Ping-pong and reverse only change the order in the switches; play-once uses `repeatCount="1" fill="freeze"`.
+- **Size.** Styles that draw more geometry cost more bytes: a ribbon or scribble is several times a plain line, dashes and dots cost almost nothing. The size meter updates with every change, the inspector shows what the selected strokes' looks add, and a toast says so when a change adds a real share of the file. **Fit to 48 KB** thins points only. It never removes a style, a motion, a held frame or the loop mode, and it says so when styles are what keeps a file large.
+- **The same picture everywhere.** The editor canvas, the GIF and the SVG are all painted from the same list of parts per stroke per frame (`strokeParts` in `src/lib/style.js`). The tests compare the canvas with the exported file frame by frame for every style with every motion, and play the exported file in the browser's own animation engine to check order and timing.
+- **Gallery.** The strict reader in `api/_lib/sanitize.js` accepts exactly these additions and nothing looser.
+
