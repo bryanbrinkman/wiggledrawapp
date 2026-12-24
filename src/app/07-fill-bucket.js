@@ -9,7 +9,7 @@ function boundaryMask(){
   S.layers.forEach(L => {
     if (!L.visible || !L.strokes.length) return;
     tc.globalCompositeOperation = 'source-over'; tc.clearRect(0, 0, W, H);
-    paintList(tc, L.strokes.filter(st => !st.fill), dispFrame(), st => new Path2D(basePath(st)));
+    paintList(tc, L.strokes.filter(st => !st.fill), dispFrame(), st => strokeParts(st, 0, S.seed, dispFrame(), S.frames));   // as styled, without the wobble
     mc.globalCompositeOperation = 'source-over'; mc.drawImage(t, 0, 0);
   });
   const d = mc.getImageData(0, 0, W, H).data, mask = new Uint8Array(W * H);

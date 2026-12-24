@@ -12,26 +12,30 @@ const lsDel = k => { try { localStorage.removeItem(k); } catch { /* nothing to r
 
 // The project as shared in links (the drawing only) and as stored or downloaded (plus the brush in hand).
 function projectJSON(){ return JSON.stringify(serializeDoc(S)); }
-const brushState = () => ({ tool: S.tool, color: S.color, size: S.size, sym: { mode: SYM.mode, n: SYM.n, cx: SYM.cx, cy: SYM.cy, guides: SYM.guides } });
+const brushState = () => ({ tool: S.tool, color: S.color, size: S.size, look: { ...LOOK }, sym: { mode: SYM.mode, n: SYM.n, cx: SYM.cx, cy: SYM.cy, guides: SYM.guides } });
 const projectDoc = () => serializeDoc(S, brushState());
 // Everything that comes from outside (a file, a share link, browser storage) is validated and brought up to the
 // current format by cleanProject() before it touches the editor.
 function loadProject(obj){
   const doc = cleanProject(obj);
   for (const k of ['w', 'h', 'bg', 'name', 'desc', 'abxChain', 'amp', 'fps', 'frames', 'seed', 'anim', 'cur', 'layers', 'active']) S[k] = doc[k];
+  S.hold = doc.hold; S.loop = doc.loop || 'loop'; playRange = null;
   if (doc.brush && !viewing) applyBrush(doc.brush);
   syncControls(true); resetHistory();
 }
 function applyBrush(b){
   if (b.color) setColor(b.color);
   if (b.size){ S.size = b.size; $('size').value = b.size; $('sizeOut').value = b.size; }
+  if (b.look){ for (const k of LOOK_KEYS) delete LOOK[k]; Object.assign(LOOK, cleanLook(b.look, brushProbe())); }
   if (b.sym){ SYM.mode = SYM_MODES.includes(b.sym.mode) ? b.sym.mode : 'off'; if (SYM.mode !== 'off') SYM.last = SYM.mode; SYM.n = symSegments(b.sym.n); SYM.cx = b.sym.cx; SYM.cy = b.sym.cy; if (SYM.cx == null || SYM.cy == null) SYM.cx = SYM.cy = null; SYM.guides = b.sym.guides !== false; renderSym(); }
   if (b.tool && document.querySelector('.tool[data-tool="' + b.tool + '"]')) setTool(b.tool);
 }
 function syncControls(resized = true){
   syncAmpSlider(); $('fps').value = S.fps; $('fpsOut').value = S.fps;
   $('frames').value = S.frames; $('framesOut').value = S.frames; $('bg').value = S.bg;
-  document.body.classList.toggle('anim', S.anim); $('animMode').setAttribute('aria-pressed', String(S.anim)); frame = S.cur; renderFrames();
+  if (playRange && playRange[1] >= S.frames) playRange = null;
+  TL.sel = new Set([S.cur]); TL.anchor = S.cur;   // the document was replaced (opened, undone, redone): one frame in hand
+  document.body.classList.toggle('anim', S.anim); $('animMode').setAttribute('aria-pressed', String(S.anim)); seekFrame(S.cur); renderFrames(); renderSel();
   if (S.anim && S.playing && !viewing){ S.playing = false; $('play').textContent = 'Play'; $('play').setAttribute('aria-pressed', 'false'); }
   $('tokName').value = S.name === 'untitled' ? '' : S.name; $('tokDesc').value = S.desc;
   $('abxChain').value = S.abxChain;
@@ -161,7 +165,7 @@ function projectThumb(id, img){
   store.load(id).then(({ doc }) => {
     const d = { ...doc, frames: Math.min(doc.frames, 3) };   // a light preview: at most three wobble frames
     if (d.cur >= d.frames) d.cur = 0;
-    const svg = buildSVG(d, (st, L) => framePaths(st, st.j, layerAmp(L, d), d.seed, d.frames));
+    const svg = buildSVG(d);
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   }).catch(() => { img.replaceWith(Object.assign(document.createElement('span'), { className: 'pthumb broken', textContent: '?' })); });
 }

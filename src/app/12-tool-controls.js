@@ -14,7 +14,7 @@ function renderPalette(){
   const mk = (c, cls) => {
     const b = document.createElement('button'); b.className = 'swatch' + cls; b.style.background = c; b.dataset.color = c; b.title = c;
     b.setAttribute('aria-pressed', c === S.color ? 'true' : 'false');
-    b.addEventListener('click', () => { if (!b.dataset.held) setColor(c); delete b.dataset.held; });
+    b.addEventListener('click', () => { if (!b.dataset.held) pickColor(c); delete b.dataset.held; });
     pal.appendChild(b); return b;
   };
   PALETTE.forEach(c => mk(c, ''));

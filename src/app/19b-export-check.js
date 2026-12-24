@@ -11,7 +11,7 @@ function mk(tag, attrs, ...kids){
   for (const kid of kids) if (kid != null) n.append(kid);
   return n;
 }
-const svgOfDoc = d => buildSVG(d, (st, L) => framePaths(st, st.j, layerAmp(L, d), d.seed, d.frames));
+const svgOfDoc = d => buildSVG(d);
 // A candidate at the chosen level. Returns { doc, svg, bytes }; doc === S when nothing would change.
 function exportCandidate(level){
   let doc = S;

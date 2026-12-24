@@ -82,10 +82,10 @@ function selPaste(text){
 const typingIn = t => t && (t.isContentEditable || (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && t.type !== 'range' && t.type !== 'color' && t.type !== 'checkbox'));
 const pageTextSelected = () => { const s = window.getSelection && window.getSelection(); return !!(s && String(s)); };
 // The browser's own copy / cut / paste events: nothing is intercepted while typing or while page text is selected.
-document.addEventListener('copy', e => { if (viewing || S.tool !== 'select' || typingIn(e.target) || pageTextSelected()) return; selCopy(e); });
-document.addEventListener('cut', e => { if (viewing || S.tool !== 'select' || typingIn(e.target) || pageTextSelected()) return; if (selCopy(e)) applySel(deleteSelection(selLayers(), selNow())); });
+document.addEventListener('copy', e => { if (viewing || S.tool !== 'select' || typingIn(e.target) || pageTextSelected() || tlFocused()) return; selCopy(e); });
+document.addEventListener('cut', e => { if (viewing || S.tool !== 'select' || typingIn(e.target) || pageTextSelected() || tlFocused()) return; if (selCopy(e)) applySel(deleteSelection(selLayers(), selNow())); });
 document.addEventListener('paste', e => {
-  if (viewing || typingIn(e.target) || document.querySelector('#veil.open')) return;
+  if (viewing || typingIn(e.target) || document.querySelector('#veil.open') || tlFocused()) return;
   const text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
   if (selPaste(text)) e.preventDefault();
 });
@@ -193,12 +193,15 @@ function regionAct(start, e0, base){
 }
 // What a press with the Select tool starts.
 function selectAct(e, p){
-  if (S.anim && S.playing) $('play').click();   // work on a still frame
-  const order = selOrder(), f = selFrame(), touchy = e.pointerType === 'touch', cur = selNow();
+  const order = selOrder(), touchy = e.pointerType === 'touch'; let cur = selNow();
   if (!order.length){ toast(layer().locked ? 'This layer is locked. Unlock it, or turn on All layers' : 'This layer is hidden'); return null; }
   const zone = cur.size ? selZone(p, touchy) : null;
   if (zone && zone !== 'in') return transformAct(zone, p, e);
+  // The animation can keep playing: a press picks from the frame on screen at that moment, and that frame becomes
+  // the one being edited (it is where Pause lands).
+  const rolling = S.anim && S.playing, f = rolling ? dispFrame() : selFrame();
   const hit = pickStroke(S.layers, order, p, f, (touchy ? 12 : 4) * unitPx());
+  if (rolling && f !== S.cur && (hit ? !cur.has(hit) : zone !== 'in')){ S.cur = f; TL.sel = new Set([f]); TL.anchor = f; cur = selNow(); }
   if (hit){
     const grp = withGroups(S.layers, order, [hit], f);
     if (e.shiftKey){ const next = new Set(cur); if (cur.has(hit)) for (const st of grp) next.delete(st); else for (const st of grp) next.add(st); setSelection(next); return next.has(hit) ? transformAct('in', p, e) : null; }
@@ -225,15 +228,15 @@ overlays.push(c => {
     c.fillStyle = 'rgba(255,92,58,.10)'; c.fill(); c.setLineDash([5 * u, 4 * u]); c.strokeStyle = '#ff5c3a'; c.lineWidth = 1.5 * u; c.stroke(); c.setLineDash([]);
   }
   const cur = selNow();
-  if (cur.size && !(S.anim && S.playing)){
+  if (cur.size){
     const pv = selPreview(), T = pv ? pv.T : null, shownSet = pv ? pv.res.sel : cur, f = dispFrame();
     // a hairline along every selected stroke, so it is clear what is selected (also for erasers, which are invisible)
     c.strokeStyle = '#ff5c3a'; c.lineWidth = 1.25 * u; c.globalAlpha = 0.9;
     S.layers.forEach((L, li) => {
       const list = pv ? pv.res.layers[li] : L.strokes;
       for (const st of list){ if (!shownSet.has(st) || !inFrame(st, f)) continue;
-        const path = (pv && pv.fresh.has(st)) ? freshPath(st, L, f) : cachedPath(st, L, f);
-        for (const m of copiesOf(st)){ if (m !== M_ID){ c.save(); c.transform(...m); } c.stroke(path); if (m !== M_ID) c.restore(); } }
+        const parts = (pv && pv.fresh.has(st)) ? freshParts(st, L, f) : cachedParts(st, L, f);
+        for (const m of copiesOf(st)){ if (m !== M_ID){ c.save(); c.transform(...m); } for (const part of parts) c.stroke(pathOfPart(part)); if (m !== M_ID) c.restore(); } }
     });
     c.globalAlpha = 1;
     const b = (d && d.box) || selBox();
@@ -260,6 +263,7 @@ overlays.push(c => {
 
 // ----- the options bar -----
 function renderSel(){
+  renderLook();   // the look panel follows the selection
   const bar = $('selBar'); if (!bar) return;
   const on = S.tool === 'select' && !viewing; bar.hidden = !on; if (!on) return;
   const cur = selNow(), n = cur.size, grouped = n > 0 && [...cur].some(st => st.g);
@@ -267,7 +271,7 @@ function renderSel(){
   $('selLasso').setAttribute('aria-pressed', String(SEL.lasso)); $('selLasso').textContent = SEL.lasso ? 'Lasso' : 'Marquee';
   $('selAcross').setAttribute('aria-pressed', String(SEL.across)); $('selSnap').setAttribute('aria-pressed', String(SEL.snap));
   $('selScopeRow').hidden = !S.anim; $('selScope').value = SEL.scope;
-  for (const id of ['selFlipH', 'selFlipV', 'selRotL', 'selRotR', 'selDup', 'selDel', 'selFwd', 'selBack', 'selCopy']) $(id).disabled = !n;
+  for (const id of ['selFlipH', 'selFlipV', 'selRotL', 'selRotR', 'selDup', 'selDel', 'selFwd', 'selBack', 'selCopy', 'selLook']) $(id).disabled = !n;
   $('selGroup').disabled = n < 2; $('selUngroup').disabled = !grouped; $('selPaste').disabled = !clipMem && !(navigator.clipboard && navigator.clipboard.readText);
   const to = $('selTo'); to.innerHTML = '';
   const first = document.createElement('option'); first.value = ''; first.textContent = 'To layer…'; to.appendChild(first);
@@ -279,6 +283,14 @@ $('selAcross').addEventListener('click', () => { SEL.across = !SEL.across; rende
 $('selSnap').addEventListener('click', () => { SEL.snap = !SEL.snap; renderSel(); });
 $('selScope').addEventListener('change', e => { SEL.scope = e.target.value; });
 $('selAll').addEventListener('click', selectAll);
+// Opens the look panel on the selection: in the sidebar on a wide screen, in the Brush sheet on a phone.
+$('selLook').addEventListener('click', () => {
+  if (!selNeed()) return;
+  if (!lookOpen) $('lookMore').click();
+  if (document.body.classList.contains('mobile')){ if (panelOpen !== 'color') setPanel('color'); }
+  else { const sec = $('look').closest('.sec, .bar, section'); if (sec && sec.classList.contains('collapsed')){ const h = sec.querySelector('.sec-h, h2 button, [aria-expanded]'); if (h) h.click(); } }
+  $('look').scrollIntoView({ block: 'nearest' }); $('styleBtn').focus({ preventScroll: true });
+});
 $('selFlipH').addEventListener('click', () => selFlip(false)); $('selFlipV').addEventListener('click', () => selFlip(true));
 $('selRotL').addEventListener('click', () => selRotate(-90)); $('selRotR').addEventListener('click', () => selRotate(90));
 $('selDup').addEventListener('click', selDuplicate); $('selDel').addEventListener('click', selDelete);

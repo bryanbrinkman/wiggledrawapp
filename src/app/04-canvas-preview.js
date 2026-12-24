@@ -3,60 +3,115 @@
 // as one image, exactly like the exported SVG. Bitmaps are kept per layer and frame while memory allows, so
 // playback and live drawing mostly copy pixels instead of re-stroking every path.
 const cv = $('c'), ctx = cv.getContext('2d');
-let frame = 0, lastTick = 0, live = null, dpr = 1, dirty = true;
-let allFrames = false, onionOn = true;
+let frame = 0, lastTick = 0, live = null, dpr = 1, dirty = true;   // frame: ticks played so far (one tick is 1/fps s)
+let allFrames = false;
+// Onion skin: faint, tinted copies of the frames around the one being edited. An editor aid only: it is painted
+// into the preview bitmaps, which no export reads.
+const ONION = { on: true, prev: 1, next: 1, showPrev: true, showNext: true, opacity: 0.3, cPrev: '#e0457b', cNext: '#1f9d6b' };
+try {
+  const v = JSON.parse(localStorage.getItem('chainpainter:onion') || 'null');
+  if (v && typeof v === 'object'){
+    ONION.on = v.on !== false; ONION.showPrev = v.showPrev !== false; ONION.showNext = v.showNext !== false;
+    for (const k of ['prev', 'next']) if (Number.isInteger(v[k])) ONION[k] = Math.max(1, Math.min(3, v[k]));
+    if (typeof v.opacity === 'number') ONION.opacity = Math.max(0.05, Math.min(0.8, v.opacity));
+    for (const k of ['cPrev', 'cNext']) ONION[k] = safeColor(v[k], ONION[k]);
+  }
+} catch { /* defaults */ }
+const onionKey = () => [ONION.showPrev ? ONION.prev : 0, ONION.showNext ? ONION.next : 0, ONION.opacity, ONION.cPrev, ONION.cNext].join(',');
 // The frame loop runs only while there is something to do: the animation is playing, or a repaint is pending.
 // An idle editor, a paused drawing and a background tab schedule no frames at all.
 let looping = false;
 const wake = () => { if (!looping && !document.hidden){ looping = true; requestAnimationFrame(loop); } };
 const touch = () => { dirty = true; wake(); };   // something visible changed: repaint on the next display frame
 const requestDraw = touch;
+// Playback follows the document's own timing (frame holds and loop mode, see lib/timeline.js), the same order the
+// export and the GIF use. playRange narrows it to some frames while "Play selection" is on: a preview, never exported.
+let playRange = null;
+const playOrder = () => playSeq(S, S.frames, playRange);
 // The frame on screen: the frame being edited when paused in frame-by-frame mode, else the playhead.
-const dispFrame = () => (S.anim && !S.playing) ? S.cur : frame % S.frames;
+const dispFrame = () => (S.anim && !S.playing) ? S.cur : frameAtTick(playOrder(), frame, S.loop === 'once');
+const seekFrame = f => { frame = tickOfFrame(playOrder(), f); };
 
-// Path data and Path2D objects per stroke and frame. A stroke object never changes, so its entry stays valid until
-// a setting that shapes the wobble (amount, frame count, seed) does.
+// What to paint for each stroke on each frame (see strokeParts in lib/style.js), with the Path2D objects made from
+// it. A stroke object never changes, so its entry stays valid until a setting that shapes it (its wiggle amount,
+// the frame count, the seed) does.
 const pathCache = new WeakMap();
-function pathsOf(st, L){
-  const amp = layerAmp(L, S), sig = amp + '|' + S.frames + '|' + S.seed;
+function partsOf(st, L){
+  const amp = strokeAmp(st, L, S), sig = amp + '|' + S.frames + '|' + S.seed;
   let e = pathCache.get(st);
-  if (!e || e.sig !== sig){ e = { sig, d: framePaths(st, st.j, amp, S.seed, S.frames), p: [] }; pathCache.set(st, e); }
-  return e;
+  if (!e || e.sig !== sig){ e = { sig, parts: strokeFrames(st, amp, S.seed, S.frames) }; pathCache.set(st, e); }
+  return e.parts;
 }
-const dOf = (st, L) => pathsOf(st, L).d;
-const cachedPath = (st, L, f) => { const e = pathsOf(st, L); return e.p[f] || (e.p[f] = new Path2D(e.d[f])); };
+const cachedParts = (st, L, f) => partsOf(st, L)[f];
 // Strokes still being drawn or dragged change on every pointer move, so they are computed fresh and never cached.
-const freshPath = (st, L, f) => new Path2D(framePath(st, st.j, layerAmp(L, S), S.seed, f));
+const freshParts = (st, L, f) => strokeParts(st, strokeAmp(st, L, S), S.seed, f, S.frames);
+const pathOfPart = p => p.p || (p.p = new Path2D(p.d));
 
-function paintStroke(c, st, path){
+// A see-through filled shape is painted whole and then faded, the way the SVG's opacity attribute does it;
+// painting its fill and its edge separately would show the edge twice as dark.
+let fadeC = null;
+function fadeIn(c, alpha, st, fn){
+  const W = c.canvas.width, H = c.canvas.height, m = c.getTransform();
+  if (!fadeC) fadeC = document.createElement('canvas');
+  if (fadeC.width !== W || fadeC.height !== H){ fadeC.width = W; fadeC.height = H; }
+  const bb = ptsBBox(st.pts), pad = (st.fill ? 4 : st.size * 2) + 16 + lookReach(st);
+  const cs = [[bb[0] - pad, bb[1] - pad], [bb[2] + pad, bb[1] - pad], [bb[2] + pad, bb[3] + pad], [bb[0] - pad, bb[3] + pad]].map(([x, y]) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f]);
+  const x0 = Math.max(0, Math.floor(Math.min(...cs.map(q => q[0])))), y0 = Math.max(0, Math.floor(Math.min(...cs.map(q => q[1]))));
+  const x1 = Math.min(W, Math.ceil(Math.max(...cs.map(q => q[0])))), y1 = Math.min(H, Math.ceil(Math.max(...cs.map(q => q[1]))));
+  if (x1 <= x0 || y1 <= y0) return;
+  const g = fadeC.getContext('2d');
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.clearRect(x0, y0, x1 - x0, y1 - y0);
+  g.beginPath(); g.rect(x0, y0, x1 - x0, y1 - y0); g.clip(); g.setTransform(m); fn(g); g.restore();
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = alpha; c.drawImage(fadeC, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0); c.restore();
+}
+function paintStroke(c, st, parts){
   c.globalCompositeOperation = st.erase ? 'destination-out' : 'source-over';
-  const kind = kindOf(st);
-  if (kind){ // filled region, plus a thin same-colour stroke so no anti-aliased seam shows under an outline
-    c.fillStyle = st.color; if (kind === 'F') c.fill(path, 'evenodd'); else c.fill(path);
-    c.strokeStyle = st.color; c.lineWidth = 2; c.lineCap = 'round'; c.lineJoin = 'round'; c.stroke(path); return;
+  for (const p of parts){
+    const path = pathOfPart(p), a = st.erase || p.o === undefined ? 1 : p.o;
+    if (p.k){ // filled region, plus a thin same-colour stroke so no anti-aliased seam shows under an outline
+      const fill = g => { g.fillStyle = p.c; if (p.k === 'F') g.fill(path, 'evenodd'); else g.fill(path); g.strokeStyle = p.c; g.lineWidth = 2; g.lineCap = 'round'; g.lineJoin = 'round'; g.stroke(path); };
+      if (a < 1) fadeIn(c, a, st, fill); else fill(c);
+      continue;
+    }
+    c.strokeStyle = st.erase ? '#000' : p.c;
+    c.lineWidth = p.w; c.lineCap = p.cap || 'round'; c.lineJoin = p.join || 'round'; c.miterLimit = 4;
+    if (p.dash){ c.setLineDash(p.dash.split(' ').map(Number)); c.lineDashOffset = p.off || 0; }
+    if (p.echo) for (const [dx, dy, o] of p.echo){ c.globalAlpha = a * o; c.translate(dx, dy); c.stroke(path); c.translate(-dx, -dy); }
+    c.globalAlpha = a; c.stroke(path); c.globalAlpha = 1;
+    if (p.dash){ c.setLineDash([]); c.lineDashOffset = 0; }
   }
-  c.strokeStyle = st.erase ? '#000' : st.color;
-  c.lineWidth = st.size; c.lineCap = 'round'; c.lineJoin = 'round';
-  c.stroke(path);
 }
 // Paints strokes in drawing order on frame f: erasers cut what came before them, symmetry copies are placed with
-// the same matrices the export writes into <use transform>. pathFor(stroke) → Path2D.
-function paintList(c, list, f, pathFor){
+// the same matrices the export writes into <use transform>. partsOfStroke(stroke) → the parts to paint.
+function paintList(c, list, f, partsOfStroke){
   for (const b of layerBlocks(list, f)) for (const [run, mats] of symRuns(b.items)) for (const m of symPlan(mats).order){
     if (m !== M_ID){ c.save(); c.transform(...m); }
-    for (const st of run) paintStroke(c, st, pathFor(st));
+    for (const st of run) paintStroke(c, st, partsOfStroke(st));
     if (m !== M_ID) c.restore();
   }
   c.globalCompositeOperation = 'source-over';
 }
+let onionC = null;
+function paintOnion(c, L, f){
+  const W = c.canvas.width, H = c.canvas.height, m = c.getTransform();
+  const ghost = (pf, color, alpha) => {
+    if (pf < 0 || pf >= S.frames) return;
+    const list = L.strokes.filter(st => st.f === pf && !st.erase); if (!list.length) return;
+    if (!onionC) onionC = document.createElement('canvas');
+    if (onionC.width !== W || onionC.height !== H){ onionC.width = W; onionC.height = H; }
+    const g = onionC.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, W, H); g.setTransform(m);
+    paintList(g, list, pf, st => cachedParts(st, L, pf));
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = color; g.fillRect(0, 0, W, H);
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = alpha; c.drawImage(onionC, 0, 0); c.restore();
+  };
+  // nearer frames are stronger; frames still to come are a little fainter than the ones already drawn
+  if (ONION.showPrev) for (let d = ONION.prev; d >= 1; d--) ghost(f - d, ONION.cPrev, ONION.opacity / d);
+  if (ONION.showNext) for (let d = ONION.next; d >= 1; d--) ghost(f + d, ONION.cNext, ONION.opacity * 0.7 / d);
+}
 function paintLayerInto(c, L, f, onion){
-  if (onion){
-    for (const [pf, a] of [[f - 1, 0.28], [f + 1, 0.14]]){
-      if (pf < 0 || pf >= S.frames) continue;
-      c.globalAlpha = a; paintList(c, L.strokes.filter(st => st.f === pf && !st.erase), pf, st => cachedPath(st, L, pf)); c.globalAlpha = 1;
-    }
-  }
-  paintList(c, L.strokes, f, st => cachedPath(st, L, f));
+  if (onion) paintOnion(c, L, f);
+  paintList(c, L.strokes, f, st => cachedParts(st, L, f));
 }
 
 // Bitmap cache: "layer:frame" → canvas, least recently used first. The budget is a pixel count, so a big canvas keeps
@@ -69,7 +124,7 @@ const coarse = matchMedia('(pointer:coarse)').matches;
 function bitmapBudget(){ return Math.max(S.layers.length + 1, Math.floor((coarse ? 24e6 : 72e6) / Math.max(1, cv.width * cv.height))); }
 function dropBitmaps(){ for (const e of bitmaps.values()) spare.push(e.cv); bitmaps.clear(); spare.length = Math.min(spare.length, 4); }
 function layerBitmap(li, f, onion){
-  const L = S.layers[li], key = li + ':' + f, stamp = layerAmp(L, S) + '|' + S.frames + '|' + S.seed + '|' + cv.width + 'x' + cv.height + (onion ? '|o' : '');
+  const L = S.layers[li], key = li + ':' + f, stamp = layerAmp(L, S) + '|' + S.frames + '|' + S.seed + '|' + cv.width + 'x' + cv.height + (onion ? '|o' + onionKey() : '');
   let e = bitmaps.get(key);
   if (e){ bitmaps.delete(key); const r = e.refs, n = L.strokes; if (e.stamp === stamp && r.length === n.length && r.every((st, i) => st === n[i])){ bitmaps.set(key, e); return e.cv; } }
   else {
@@ -122,7 +177,7 @@ function drawGlitch(target, src, li, f, k, alpha = 1){   // src: the rendered la
 function draw(){
   dirty = false; if (S.playing) wake();
   const f = dispFrame();
-  const onion = S.anim && !S.playing && onionOn && !viewing;
+  const onion = S.anim && !S.playing && ONION.on && !viewing;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
   ctx.fillStyle = S.bg; ctx.fillRect(0, 0, cv.width, cv.height);
@@ -131,10 +186,10 @@ function draw(){
     const swap = previewLayer(li), extra = liveStrokes(li);
     if (!L.strokes.length && !swap && !extra) return;
     let o;
-    if (swap){ const c = scratchFrom(null); paintList(c, swap.list, f, st => swap.fresh.has(st) ? freshPath(st, L, f) : cachedPath(st, L, f)); o = scratchC; }
+    if (swap){ const c = scratchFrom(null); paintList(c, swap.list, f, st => swap.fresh.has(st) ? freshParts(st, L, f) : cachedParts(st, L, f)); o = scratchC; }
     else {
       o = layerBitmap(li, f, onion);
-      if (extra){ const c = scratchFrom(o); paintList(c, extra, f, st => freshPath(st, L, f)); o = scratchC; }
+      if (extra){ const c = scratchFrom(o); paintList(c, extra, f, st => freshParts(st, L, f)); o = scratchC; }
     }
     if (L.glitch) drawGlitch(ctx, o, li, f, dpr, layerAlpha(L)); else { ctx.globalAlpha = layerAlpha(L); ctx.drawImage(o, 0, 0); ctx.globalAlpha = 1; }
   });
@@ -159,7 +214,10 @@ const FULL_MSG = 'Canvas is full — 96 KB reached. ' + FULL_HINT;
 // when something asked for it. Nothing is painted while the tab is hidden.
 function loop(t){
   if (document.hidden){ looping = false; return; }
-  if (S.playing && t - lastTick >= 1000 / S.fps){ lastTick = t; frame++; dirty = true; }
+  if (S.playing && t - lastTick >= 1000 / S.fps){
+    lastTick = t; frame++; dirty = true; tlTick();
+    if (S.loop === 'once' && frame >= seqTicks(playOrder())){ frame = seqTicks(playOrder()) - 1; draw(); looping = false; stopAtEnd(); return; }   // played through once: rest on the last frame
+  }
   if (dirty) draw();
   if (S.playing) requestAnimationFrame(loop); else looping = false;
 }

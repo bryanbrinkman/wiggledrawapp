@@ -136,6 +136,7 @@ function drawAct(start, e0){
   const sensitive = tool === 'pen' && INPUT.pressure !== 'off' && e0.pointerType === 'pen', praw = sensitive ? [pressureOf(e0)] : null;
   const st = live = { color: S.color, size: S.size, pts: [start], closed: false, sharp: false, j: newSeed() };
   if (tool === 'eraser') st.erase = true;
+  Object.assign(st, lookForNew(st));   // the brush's style and motion; shows while drawing
   if (S.anim && !allFrames) st.f = S.cur;
   const mats = currentSym(); if (mats.length) st.sym = mats;   // mirrored copies show while drawing and are stored as one stroke
   const rebuild = () => {
@@ -159,6 +160,7 @@ function drawAct(start, e0){
       if (freehand){ raw.push(p); if (praw) praw.push(praw[praw.length - 1]); rebuild(); } else add(ev, p);
       st.pts = st.pts.map(([x, y]) => [Math.round(x), Math.round(y)]);
       if (st.pw){ const tidy = tidyPressure(st.pw, st.size); if (tidy.pw) st.pw = tidy.pw; else { delete st.pw; st.size = tidy.size; } }
+      { const look = lookForNew(st); for (const k of LOOK_KEYS) delete st[k]; Object.assign(st, look); }   // settled against the finished shape
       const L = layer(); L.strokes.push(st); live = null;
       if (budgetBytes() > LIMIT()){ L.strokes.pop(); flashCanvas(); toast('That stroke would go over 96 KB. ' + FULL_HINT); return; }
       invalidate(); draw();
@@ -167,6 +169,8 @@ function drawAct(start, e0){
   };
 }
 cv.addEventListener('pointerdown', e => {
+  // Working on the canvas takes the keyboard back from the timeline, so arrows and Delete act on the drawing again.
+  if (document.activeElement && $('framesBar').contains(document.activeElement)) document.activeElement.blur();
   if (viewing || act) return;
   const a = pickAct(e, pos(e)); if (!a) return;
   e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch { /* synthetic pointers cannot be captured */ }

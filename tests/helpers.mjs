@@ -65,6 +65,21 @@ export const parity = page => page.evaluate(async () => {
   }
   return +best.toFixed(3);
 });
+// The same comparison for one exact frame: the editor showing frame f against frame f of the export. This is the
+// check for motion, where every frame is drawn differently and each must match its own counterpart. Both are
+// compared at the editor canvas's own resolution, so no resampling blurs the comparison.
+export const frameParity = (page, f) => page.evaluate(async f => {
+  const cv = document.getElementById('c'), W = cv.width, H = cv.height;
+  window.__cp.seek(f);
+  const grab = src => { const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.drawImage(src, 0, 0, W, H); return x.getImageData(0, 0, W, H).data; };
+  const a = grab(cv), doc = new DOMParser().parseFromString(window.ChainPainter.svg(), 'image/svg+xml');
+  const groups = [...doc.documentElement.children].filter(e => e.tagName === 'g' && e.querySelector(':scope > animate'));
+  groups.forEach((g, i) => { g.querySelector(':scope > animate').remove(); if (i === f) g.removeAttribute('display'); else g.setAttribute('display', 'none'); });
+  doc.documentElement.setAttribute('width', W); doc.documentElement.setAttribute('height', H);
+  const img = new Image(); await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error('export did not load as an image')); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(doc)); });
+  const d = grab(img); let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - d[i]) + Math.abs(a[i + 1] - d[i + 1]) + Math.abs(a[i + 2] - d[i + 2]) > 120) n++;
+  return +(n / (W * H) * 100).toFixed(3);
+}, f);
 export const pause = async page => { await page.evaluate(() => { if (window.__cp.S.playing) document.getElementById('play').click(); }); await page.waitForTimeout(60); };
 export const strokeCount = page => page.evaluate(() => window.ChainPainter.strokes());
 // Sets a range or colour input the way a person would: live "input" events, then "change" on release.

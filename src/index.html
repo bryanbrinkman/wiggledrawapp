@@ -51,17 +51,26 @@ if (location.protocol === 'https:' && !/^(localhost|127\.0\.0\.1)$/.test(locatio
   <button class="small" id="introX" title="Hide this tip" aria-label="Hide this tip">×</button>
 </div>
 <div class="stage"><canvas id="c" aria-label="Drawing canvas"></canvas><button class="small zoomchip" id="zoomReset" hidden title="Reset zoom (pinch, or Ctrl/⌘ + scroll, to zoom)">100% ×</button></div>
-<div class="bar frames" id="framesBar" aria-label="Frames">
-  <button class="small" id="frPrev" title="Previous frame ( , )">◀</button>
-  <div class="frlist" id="frlist"></div>
-  <button class="small" id="frNext" title="Next frame ( . )">▶</button>
-  <button class="small" id="fplay" title="Play / pause (Space)">Play</button>
-  <span class="spacer"></span>
-  <button class="small" id="frAdd" title="Add an empty frame after this one">+ Frame</button>
-  <button class="small" id="frDup" title="Duplicate this frame">Duplicate</button>
-  <button class="small" id="frDel" title="Delete this frame">Delete</button>
-  <button class="small" id="allFrames" aria-pressed="false" title="New strokes appear on every frame (backgrounds, holds)">All frames</button>
-  <button class="small" id="onion" aria-pressed="true" title="Show the previous and next frames faintly">Onion</button>
+<div class="bar frames" id="framesBar" role="group" aria-label="Timeline">
+  <div class="tl-row">
+    <button class="small" id="frPrev" title="Previous frame ( , )" aria-label="Previous frame">◀</button>
+    <button class="small" id="fplay" title="Play / pause (Space)">Play</button>
+    <button class="small" id="frNext" title="Next frame ( . )" aria-label="Next frame">▶</button>
+    <output class="tl-info" id="tlInfo">Frame 1 of 3</output>
+    <span class="spacer"></span>
+    <button class="small" id="frAdd" title="Add an empty frame after this one">+ Frame</button>
+    <button class="small" id="frDup" title="Duplicate the selected frames (Shift D in the timeline)">Duplicate</button>
+    <button class="small" id="frDel" title="Delete the selected frames (Delete in the timeline)">Delete</button>
+    <button class="small" id="frMore" aria-haspopup="menu" aria-expanded="false" aria-controls="frMenu" title="More for the selected frames: hold longer, copy, paste, insert, move, play a range" aria-label="More frame actions">⋯</button>
+    <select class="small" id="tlLoop" aria-label="How the frames play" title="How the frames play, here and in every export"></select>
+    <button class="small" id="allFrames" aria-pressed="false" title="New strokes appear on every frame (backgrounds, holds)">All frames</button>
+    <span class="pair"><button class="small" id="onion" aria-pressed="true" title="Onion skin: faint copies of the frames before and after. Never part of an export">Onion</button><button class="small" id="onionSet" aria-haspopup="dialog" aria-expanded="false" aria-controls="onionPop" title="Onion skin settings: how many frames, colours, opacity" aria-label="Onion skin settings">▾</button></span>
+    <button class="small" id="tlFold" aria-expanded="true" aria-controls="tlBody" title="Show or hide the frame strip" aria-label="Show or hide the frame strip">▾</button>
+  </div>
+  <div class="tl-body" id="tlBody">
+    <div class="tl-track" id="tlTrack" role="slider" tabindex="0" aria-label="Playhead" aria-valuemin="1" aria-valuemax="3" aria-valuenow="1" title="Drag to scrub through the frames. Wider blocks are frames held longer"><i id="tlHead"></i></div>
+    <div class="frlist" id="frlist" role="listbox" aria-label="Frames" aria-multiselectable="true" aria-orientation="horizontal"></div>
+  </div>
 </div>
 <div class="status" id="status" aria-live="polite">
   <span class="budget" id="budget" data-tier="0"><i><b></b></i><span id="budgetOut">0 KB</span></span>
@@ -137,6 +146,7 @@ if (location.protocol === 'https:' && !/^(localhost|127\.0\.0\.1)$/.test(locatio
     <select id="selTo" class="small" aria-label="Move the selection to another layer" title="Move the selection to another layer"></select>
     <button class="small" id="selDel" title="Delete (Delete or Backspace)">Delete</button>
   </div>
+  <div class="row"><button class="small" id="selLook" title="Change how the selected strokes look: colour, width, opacity, style and motion. The points you drew stay as they are">Edit look…</button></div>
   <label class="sl" id="selScopeRow" hidden title="Which frames a move, rotate, scale or flip changes">Apply to
     <select id="selScope"><option value="frame">This frame</option><option value="linked">Same element on every frame</option><option value="all">All frames of the layer</option></select>
   </label>
@@ -149,6 +159,48 @@ if (location.protocol === 'https:' && !/^(localhost|127\.0\.0\.1)$/.test(locatio
   <input type="color" id="custom" value="#161616" title="Custom color">
   <span class="spacer"></span>
   <label class="sl" title="Brush size ( [ and ] )">Size <input type="range" id="size" min="1" max="40" value="6"><output id="sizeOut">6</output></label>
+  <div class="look" id="look" role="group" aria-label="Stroke look" data-editing="0">
+    <div class="row">
+      <button class="stylebtn" id="styleBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="stylePop" title="Stroke style: how the line is drawn. Opens the style library"><canvas id="stylePrev" aria-hidden="true"></canvas><span id="styleName">Solid</span></button>
+      <span class="look-for" id="lookFor" aria-live="polite">New strokes</span>
+      <button class="small" id="lookMore" aria-expanded="false" aria-controls="lookBody" title="Opacity, style settings, ends, smoothing, wiggle and motion">More</button>
+    </div>
+    <div class="look-body" id="lookBody" hidden>
+      <div class="row">
+        <label class="sl" id="lkColorRow" title="Colour of the selected strokes">Colour <input type="color" id="lkColor" value="#161616"><output id="lkColorOut"></output></label>
+        <label class="sl" id="lkSizeRow" title="Width of the selected strokes">Width <input type="range" id="lkSize" min="0.5" max="60" step="0.5" value="6"><output id="lkSizeOut">6</output></label>
+      </div>
+      <label class="sl" id="lkORow" title="How see-through the stroke is">Opacity <input type="range" id="lkO" min="5" max="100" step="5" value="100"><output id="lkOOut">100%</output></label>
+      <label class="sl" id="lkSaRow"><span id="lkSaLabel">Amount</span> <input type="range" id="lkSa" min="0" max="10" value="5"><output id="lkSaOut"></output></label>
+      <label class="sl" id="lkSbRow"><span id="lkSbLabel">Spacing</span> <input type="range" id="lkSb" min="0" max="10" value="5"><output id="lkSbOut"></output></label>
+      <label class="sl" id="lkTaRow" title="Thickness where the stroke starts">Start <input type="range" id="lkTa" min="0" max="100" step="5" value="100"><output id="lkTaOut">100%</output></label>
+      <label class="sl" id="lkTbRow" title="Thickness where the stroke ends">End <input type="range" id="lkTb" min="0" max="100" step="5" value="100"><output id="lkTbOut">100%</output></label>
+      <label class="sl" id="lkSmRow" title="From sharp corners to a very smooth curve. The points you drew are kept, so this can always be changed back">Smoothing <input type="range" id="lkSm" min="0" max="4" step="1" value="1"><output id="lkSmOut">Normal</output></label>
+      <div class="row" id="lkEndsRow">
+        <label class="sl" title="The shape of the line's ends">Ends <select id="lkCap"><option value="round">Round</option><option value="butt">Flat</option><option value="square">Square</option><option value="" disabled hidden>Mixed</option></select></label>
+        <label class="sl" title="The shape of the line's corners">Corners <select id="lkJoin"><option value="round">Round</option><option value="miter">Pointed</option><option value="bevel">Cut</option><option value="" disabled hidden>Mixed</option></select></label>
+      </div>
+      <h3 class="look-h">Motion</h3>
+      <div class="row">
+        <label class="sl" id="lkWaRow" title="How far this stroke jitters between frames. Strokes follow their layer unless given an amount of their own">Wiggle <input type="range" id="lkWa" min="0" max="8" step="0.5" value="2"><output id="lkWaOut">2</output></label>
+        <button class="small" id="lkWaAuto" title="Follow the layer's wiggle amount again">Use layer</button>
+      </div>
+      <label class="sl" id="lkWfRow" title="How often the wiggle changes">Wiggle changes <select id="lkWf"><option value="1">every frame</option><option value="2">every 2nd frame</option><option value="3">every 3rd frame</option><option value="4">every 4th frame</option><option value="" disabled hidden>mixed</option></select></label>
+      <label class="sl" id="lkMoRow" title="A second kind of movement on top of the wiggle">Motion <select id="lkMo"></select></label>
+      <p class="pop-hint" id="lkMoHint"></p>
+      <label class="sl" id="lkMiRow" title="How strong the motion is">Strength <input type="range" id="lkMi" min="10" max="100" step="5" value="50"><output id="lkMiOut">50%</output></label>
+      <label class="sl" id="lkMsRow" title="How many times the motion repeats in one loop of the animation">Speed <select id="lkMs"><option value="" disabled hidden>Mixed</option></select></label>
+      <label class="sl" id="lkMfRow" title="The length of one wave">Wave length <input type="range" id="lkMf" min="6" max="400" step="2" value="48"><output id="lkMfOut"></output></label>
+      <label class="sl" id="lkMpRow" title="Where in its cycle the motion starts. Give strokes different starts so they move one after another">Starts at <input type="range" id="lkMp" min="0" max="95" step="5" value="0"><output id="lkMpOut">0%</output></label>
+      <div class="row">
+        <button class="small" id="lkReset" title="Back to a plain line. Colour and width are kept">Reset</button>
+        <button class="small" id="lkCopy" title="Copy this look: colour, width, style and motion">Copy look</button>
+        <button class="small" id="lkPaste" title="Give the copied look to the selection, or to the brush">Paste look</button>
+        <button class="small" id="lkLinked" hidden title="Give this look to the same element on every other frame (elements made by Duplicate frame)">Apply to every frame</button>
+      </div>
+      <p class="pop-hint" id="lkCost" aria-live="polite"></p>
+    </div>
+  </div>
   <div class="row penrow" id="penRow" hidden>
     <label class="sl" title="How pen pressure changes the line width. Off draws an even line. Works with a stylus; the pencil tool only">Pressure
       <select id="penPressure"><option value="off">Off</option><option value="soft">Soft</option><option value="linear">Linear</option><option value="firm">Firm</option></select></label>
@@ -178,6 +230,7 @@ if (location.protocol === 'https:' && !/^(localhost|127\.0\.0\.1)$/.test(locatio
   <button class="small" id="wigScope" aria-pressed="false" title="Amount applies to every layer, or only the selected layer">All layers</button>
   <label class="sl" title="Frames per second">Speed <input type="range" id="fps" min="2" max="16" value="8"><output id="fpsOut">8</output></label>
   <label class="sl" id="framesRow" title="How many jittered copies cycle. Fewer frames = smaller file">Frames <input type="range" id="frames" min="2" max="12" value="3"><output id="framesOut">3</output></label>
+  <label class="sl" title="How the frames play, here and in every export">Play <select id="loopMode"></select></label>
   <span class="spacer"></span>
   <button id="play" aria-pressed="true" title="Play / pause the preview (Space)">Pause</button>
 </div>
@@ -249,6 +302,31 @@ if (location.protocol === 'https:' && !/^(localhost|127\.0\.0\.1)$/.test(locatio
   <button class="mtab" data-panel="mint" aria-pressed="false">Mint</button>
 </nav>
 </main>
+<div class="fpop" id="stylePop" role="dialog" aria-label="Stroke styles" hidden>
+  <div class="pop-h"><b>Stroke style</b><button class="small pop-x" aria-label="Close stroke styles">×</button></div>
+  <div id="styleBody"></div>
+  <p class="pop-hint">Hover or focus a style to see it move. ★ keeps a favourite at the top; on a touch screen, hold a style to do the same.</p>
+  <div class="row">
+    <button class="small" id="styleSave" title="Keep the current look (style, settings and motion) as a preset of your own">Save as preset…</button>
+    <button class="small" id="styleReset" title="Back to a plain solid line">Reset to default</button>
+  </div>
+</div>
+<div class="fpop" id="onionPop" role="dialog" aria-label="Onion skin" hidden>
+  <div class="pop-h"><b>Onion skin</b><button class="small pop-x" aria-label="Close onion skin settings">×</button></div>
+  <div class="row"><button class="small" id="onionOn" aria-pressed="true" title="Show or hide the onion skin">On</button><span class="pop-hint">Only in the editor. Never exported or minted.</span></div>
+  <div class="row">
+    <button class="small" id="onionPrev" aria-pressed="true" title="Show the frames before this one">Before</button>
+    <label class="sl">Frames <select id="onionPrevN"><option>1</option><option>2</option><option>3</option></select></label>
+    <label class="sl">Colour <input type="color" id="onionPrevC" value="#e0457b"></label>
+  </div>
+  <div class="row">
+    <button class="small" id="onionNext" aria-pressed="true" title="Show the frames after this one">After</button>
+    <label class="sl">Frames <select id="onionNextN"><option>1</option><option>2</option><option>3</option></select></label>
+    <label class="sl">Colour <input type="color" id="onionNextC" value="#1f9d6b"></label>
+  </div>
+  <label class="sl">Opacity <input type="range" id="onionOp" min="5" max="80" step="5" value="30"><output id="onionOpOut">30%</output></label>
+</div>
+<div class="fpop menu" id="frMenu" role="menu" aria-label="Frame actions" hidden></div>
 <div class="toast" id="toast"></div>
 <div class="veil" id="tipVeil" role="dialog" aria-modal="true" aria-labelledby="tipTitle"><div class="dlg tip">
   <p id="tipTitle"><strong>Tip the artist ♥</strong><br><span class="dim">Thanks for drawing with ChainPainter.</span></p>

@@ -234,10 +234,76 @@ body.anim #framesRow{display:none}
 body.anim #play{display:none}
 body.view .frames{display:none !important}
 .frames{order:1}
-.frlist{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
-.fr{min-width:32px;padding:3px 8px;min-height:28px;font-size:13px;position:relative}
+/* timeline: controls, then the playhead track, then the frame strip */
+.frames{flex-direction:column;align-items:stretch;flex-wrap:nowrap;gap:5px}
+.tl-row{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+.tl-row .spacer{flex:1}
+.tl-info{font-size:12px;color:var(--muted);white-space:nowrap;min-width:13ch}
+.tl-row select.small{max-width:9.5em}
+.pair{display:inline-flex}
+.pair > * + *{margin-left:-2px;padding-left:5px;padding-right:5px}
+.tl-body{display:flex;flex-direction:column;gap:4px;min-width:0}
+.tl-body[hidden]{display:none}
+.tl-track{position:relative;display:flex;gap:2px;height:14px;cursor:ew-resize;touch-action:none;border-radius:2px}
+.tl-track b{flex:1 1 0;min-width:4px;background:var(--chrome-edge);opacity:.45}
+.tl-track b.sel{opacity:.7}
+.tl-track b.in{background:var(--accent);opacity:.55}
+.tl-track i{position:absolute;top:-2px;bottom:-2px;width:10px;margin-left:-5px;background:var(--accent-fill);border:2px solid #fff;border-radius:3px;box-shadow:0 0 0 1px #8a2812;pointer-events:none}
+.tl-track:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.frlist{position:relative;display:flex;gap:4px;flex-wrap:nowrap;align-items:stretch;overflow-x:auto;overflow-y:hidden;padding:2px 2px 4px;touch-action:pan-x;scrollbar-width:thin;overscroll-behavior-x:contain}
+.fr{position:relative;flex:none;display:flex;flex-direction:column;align-items:center;gap:1px;padding:2px;min-height:0;min-width:32px;font-size:11px;line-height:1.1;touch-action:pan-x;-webkit-touch-callout:none}
+.fr canvas{display:block;height:40px;width:53px;background:var(--paper);border:1px solid var(--chrome-edge);pointer-events:none}
+.fr .hold{position:absolute;left:3px;top:3px;font-size:10px;background:var(--ink);color:var(--chrome);padding:0 3px;border-radius:2px}
+.fr .hold:empty{display:none}
+.fr[aria-selected="true"]{border-color:#8a2812;background:#f1c9bd;color:#161616}
 .fr[aria-pressed="true"]{background:var(--accent-fill);color:#fff;border-color:#8a2812}
-.fr .dot{position:absolute;right:3px;top:3px;width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.7}
+.fr.now canvas{outline:2px solid var(--accent);outline-offset:-1px}
+.fr.drag{opacity:.45}
+.fr.lift{transform:translateY(-3px);box-shadow:0 5px 0 var(--chrome-edge)}
+.fr .dot{position:absolute;right:3px;top:3px;width:6px;height:6px;border-radius:50%;background:var(--accent-fill);border:1px solid #fff}
+.fr .dot[hidden]{display:none}
+.tl-drop{position:absolute;top:0;bottom:2px;width:4px;background:var(--accent);border-radius:2px;pointer-events:none}
+.tl-drop[hidden]{display:none}
+/* floating panels: style library, onion skin, frame menu */
+.fpop{position:fixed;z-index:8;background:var(--chrome);color:var(--ink);border:2px solid var(--chrome-edge);box-shadow:var(--shadow);padding:8px;width:min(340px,calc(100vw - 16px));max-height:min(74vh,560px);overflow:auto;display:flex;flex-direction:column;gap:8px;overscroll-behavior:contain}
+.fpop[hidden]{display:none}
+.fpop .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.fpop .small[aria-pressed="true"]{background:var(--accent-fill);color:#fff;border-color:#8a2812}
+.pop-h{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pop-hint{font-size:12px;color:var(--muted);line-height:1.3}
+.pop-hint:empty{display:none}
+.fpop.menu{width:auto;min-width:210px;max-width:calc(100vw - 16px);gap:3px;padding:6px}
+.fpop.menu > button{text-align:left;box-shadow:none}
+.fpop.menu > button[aria-checked="true"]::before{content:"✓ "}
+.menu-h{font-size:12px;color:var(--muted);padding:0 2px 2px}
+.hold-row{padding:0 2px 4px}
+.hold-row .lbl{flex:1;font-size:13px}
+.hold-row output{min-width:5ch;text-align:center;font-size:13px}
+.hold-row button{min-width:32px}
+/* stroke look: the brush's style, and the inspector for selected strokes */
+.look{flex:1 1 100%;display:flex;flex-direction:column;gap:6px;min-width:0}
+.look .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.look [hidden]{display:none}
+.stylebtn{display:flex;align-items:center;gap:6px;padding:3px 8px 3px 3px;font-size:13px}
+.stylebtn canvas{display:block;width:60px;height:26px;background:var(--paper);color:#161616;border:1px solid var(--chrome-edge);pointer-events:none}
+.look-for{font-size:12px;color:var(--muted);flex:1;min-width:0}
+.look[data-editing="1"] .look-for{color:var(--accent-fill);font-weight:600}
+.look[data-editing="1"]{outline:2px dashed var(--accent);outline-offset:3px}
+.look-body{display:flex;flex-direction:column;gap:5px}
+.look-body label.sl > span:first-child{min-width:0}
+.look-body select{font:inherit;font-size:13px;max-width:11em}
+.look-h{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-top:2px}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+.tile{position:relative;min-width:0}
+.tile .pick{width:100%;display:flex;flex-direction:column;align-items:center;gap:1px;padding:3px 2px 2px;font-size:11px;line-height:1.15;min-height:0;box-shadow:none}
+.tile .pick span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tile canvas{display:block;width:100%;aspect-ratio:2/1;background:var(--paper);color:#161616;pointer-events:none}
+.tile.on .pick{border-color:#8a2812;background:var(--accent-fill);color:#fff}
+.tile .fav{position:absolute;right:1px;top:1px;width:20px;height:20px;min-width:0;min-height:0;padding:0;font-size:12px;line-height:1;border:0;box-shadow:none;background:none;color:#8d8a80;opacity:0}
+.tile:hover .fav,.tile .fav:focus-visible,.tile .fav[aria-pressed="true"],.tile .fav.del{opacity:1}
+.tile .fav[aria-pressed="true"]{color:#d98a00}
+.tile .fav.del{color:#a01c00;font-size:15px}
+@media (hover:none){ .tile .fav{opacity:1} }
 #allFrames[aria-pressed="true"],#onion[aria-pressed="true"],#animMode[aria-pressed="true"],#glitchLayer[aria-pressed="true"],#fplay[aria-pressed="true"]{background:var(--accent-fill);color:#fff;border-color:#8a2812}
 .status{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 8px 8px;padding:6px 8px;background:var(--chrome);border:2px solid var(--chrome-edge);box-shadow:var(--shadow);font-size:13px}
 .status .stat{color:var(--muted)}
@@ -350,10 +416,21 @@ body.mobile .pop{position:fixed;left:0;right:0;top:auto;bottom:var(--mbar);max-h
 body.mobile .status{margin:0 4px 4px;padding:3px 6px;gap:8px;flex-wrap:nowrap;overflow:hidden;font-size:12px;min-height:28px}
 body.mobile .status .stat{display:none}
 body.mobile .status #fit{min-height:32px}
-body.mobile .frames{flex-wrap:nowrap;overflow-x:auto;margin:0 4px 4px;scrollbar-width:none}
-body.mobile .frames > *,body.mobile .frlist > *{flex:none}
-body.mobile .frlist{flex-wrap:nowrap}
-body.mobile .frames .spacer{display:none}
+body.mobile .frames{margin:0 4px 4px;padding:3px;gap:3px}
+body.mobile .tl-row{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:4px}
+body.mobile .tl-row::-webkit-scrollbar,body.mobile .frlist::-webkit-scrollbar{display:none}
+body.mobile .tl-row > *{flex:none}
+body.mobile .tl-row .spacer{display:none}
+body.mobile .frlist{scrollbar-width:none}
+body.mobile .fr{min-width:48px;min-height:0;padding:3px}
+body.mobile .tl-track{height:18px}
+body.mobile.land .fr canvas{height:26px}
+body.mobile .fpop{left:0 !important;right:0;top:auto !important;bottom:var(--mbar);width:auto;max-width:none;max-height:min(62dvh,470px);border-left:0;border-right:0;border-bottom:0;box-shadow:0 -4px 0 rgba(0,0,0,.25);padding:10px calc(10px + var(--safe-r)) 10px calc(10px + var(--safe-l));z-index:8}
+body.mobile .fpop.menu > button{min-height:44px}
+body.mobile .tile .fav{display:none}
+body.mobile .tile.faved .pick::after{content:"★";position:absolute;right:4px;top:2px;color:#d98a00;font-size:14px}
+body.mobile .tiles{grid-template-columns:repeat(4,1fr);gap:6px}
+body.mobile .look{outline-offset:1px}
 body.mobile .side > .selbar{order:2;flex-direction:row;flex-wrap:nowrap;align-items:center;overflow-x:auto;margin:0 4px 4px;padding:4px;scrollbar-width:none}
 body.mobile .selbar .row,body.mobile .selbar > *{flex:none;flex-wrap:nowrap}
 body.mobile .sel-count{white-space:nowrap}
@@ -462,17 +539,26 @@ html.booting body > *:not(header){visibility:hidden}
   <button class="small" id="introX" title="Hide this tip" aria-label="Hide this tip">×</button>
 </div>
 <div class="stage"><canvas id="c" aria-label="Drawing canvas"></canvas><button class="small zoomchip" id="zoomReset" hidden title="Reset zoom (pinch, or Ctrl/⌘ + scroll, to zoom)">100% ×</button></div>
-<div class="bar frames" id="framesBar" aria-label="Frames">
-  <button class="small" id="frPrev" title="Previous frame ( , )">◀</button>
-  <div class="frlist" id="frlist"></div>
-  <button class="small" id="frNext" title="Next frame ( . )">▶</button>
-  <button class="small" id="fplay" title="Play / pause (Space)">Play</button>
-  <span class="spacer"></span>
-  <button class="small" id="frAdd" title="Add an empty frame after this one">+ Frame</button>
-  <button class="small" id="frDup" title="Duplicate this frame">Duplicate</button>
-  <button class="small" id="frDel" title="Delete this frame">Delete</button>
-  <button class="small" id="allFrames" aria-pressed="false" title="New strokes appear on every frame (backgrounds, holds)">All frames</button>
-  <button class="small" id="onion" aria-pressed="true" title="Show the previous and next frames faintly">Onion</button>
+<div class="bar frames" id="framesBar" role="group" aria-label="Timeline">
+  <div class="tl-row">
+    <button class="small" id="frPrev" title="Previous frame ( , )" aria-label="Previous frame">◀</button>
+    <button class="small" id="fplay" title="Play / pause (Space)">Play</button>
+    <button class="small" id="frNext" title="Next frame ( . )" aria-label="Next frame">▶</button>
+    <output class="tl-info" id="tlInfo">Frame 1 of 3</output>
+    <span class="spacer"></span>
+    <button class="small" id="frAdd" title="Add an empty frame after this one">+ Frame</button>
+    <button class="small" id="frDup" title="Duplicate the selected frames (Shift D in the timeline)">Duplicate</button>
+    <button class="small" id="frDel" title="Delete the selected frames (Delete in the timeline)">Delete</button>
+    <button class="small" id="frMore" aria-haspopup="menu" aria-expanded="false" aria-controls="frMenu" title="More for the selected frames: hold longer, copy, paste, insert, move, play a range" aria-label="More frame actions">⋯</button>
+    <select class="small" id="tlLoop" aria-label="How the frames play" title="How the frames play, here and in every export"></select>
+    <button class="small" id="allFrames" aria-pressed="false" title="New strokes appear on every frame (backgrounds, holds)">All frames</button>
+    <span class="pair"><button class="small" id="onion" aria-pressed="true" title="Onion skin: faint copies of the frames before and after. Never part of an export">Onion</button><button class="small" id="onionSet" aria-haspopup="dialog" aria-expanded="false" aria-controls="onionPop" title="Onion skin settings: how many frames, colours, opacity" aria-label="Onion skin settings">▾</button></span>
+    <button class="small" id="tlFold" aria-expanded="true" aria-controls="tlBody" title="Show or hide the frame strip" aria-label="Show or hide the frame strip">▾</button>
+  </div>
+  <div class="tl-body" id="tlBody">
+    <div class="tl-track" id="tlTrack" role="slider" tabindex="0" aria-label="Playhead" aria-valuemin="1" aria-valuemax="3" aria-valuenow="1" title="Drag to scrub through the frames. Wider blocks are frames held longer"><i id="tlHead"></i></div>
+    <div class="frlist" id="frlist" role="listbox" aria-label="Frames" aria-multiselectable="true" aria-orientation="horizontal"></div>
+  </div>
 </div>
 <div class="status" id="status" aria-live="polite">
   <span class="budget" id="budget" data-tier="0"><i><b></b></i><span id="budgetOut">0 KB</span></span>
@@ -548,6 +634,7 @@ html.booting body > *:not(header){visibility:hidden}
     <select id="selTo" class="small" aria-label="Move the selection to another layer" title="Move the selection to another layer"></select>
     <button class="small" id="selDel" title="Delete (Delete or Backspace)">Delete</button>
   </div>
+  <div class="row"><button class="small" id="selLook" title="Change how the selected strokes look: colour, width, opacity, style and motion. The points you drew stay as they are">Edit look…</button></div>
   <label class="sl" id="selScopeRow" hidden title="Which frames a move, rotate, scale or flip changes">Apply to
     <select id="selScope"><option value="frame">This frame</option><option value="linked">Same element on every frame</option><option value="all">All frames of the layer</option></select>
   </label>
@@ -560,6 +647,48 @@ html.booting body > *:not(header){visibility:hidden}
   <input type="color" id="custom" value="#161616" title="Custom color">
   <span class="spacer"></span>
   <label class="sl" title="Brush size ( [ and ] )">Size <input type="range" id="size" min="1" max="40" value="6"><output id="sizeOut">6</output></label>
+  <div class="look" id="look" role="group" aria-label="Stroke look" data-editing="0">
+    <div class="row">
+      <button class="stylebtn" id="styleBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="stylePop" title="Stroke style: how the line is drawn. Opens the style library"><canvas id="stylePrev" aria-hidden="true"></canvas><span id="styleName">Solid</span></button>
+      <span class="look-for" id="lookFor" aria-live="polite">New strokes</span>
+      <button class="small" id="lookMore" aria-expanded="false" aria-controls="lookBody" title="Opacity, style settings, ends, smoothing, wiggle and motion">More</button>
+    </div>
+    <div class="look-body" id="lookBody" hidden>
+      <div class="row">
+        <label class="sl" id="lkColorRow" title="Colour of the selected strokes">Colour <input type="color" id="lkColor" value="#161616"><output id="lkColorOut"></output></label>
+        <label class="sl" id="lkSizeRow" title="Width of the selected strokes">Width <input type="range" id="lkSize" min="0.5" max="60" step="0.5" value="6"><output id="lkSizeOut">6</output></label>
+      </div>
+      <label class="sl" id="lkORow" title="How see-through the stroke is">Opacity <input type="range" id="lkO" min="5" max="100" step="5" value="100"><output id="lkOOut">100%</output></label>
+      <label class="sl" id="lkSaRow"><span id="lkSaLabel">Amount</span> <input type="range" id="lkSa" min="0" max="10" value="5"><output id="lkSaOut"></output></label>
+      <label class="sl" id="lkSbRow"><span id="lkSbLabel">Spacing</span> <input type="range" id="lkSb" min="0" max="10" value="5"><output id="lkSbOut"></output></label>
+      <label class="sl" id="lkTaRow" title="Thickness where the stroke starts">Start <input type="range" id="lkTa" min="0" max="100" step="5" value="100"><output id="lkTaOut">100%</output></label>
+      <label class="sl" id="lkTbRow" title="Thickness where the stroke ends">End <input type="range" id="lkTb" min="0" max="100" step="5" value="100"><output id="lkTbOut">100%</output></label>
+      <label class="sl" id="lkSmRow" title="From sharp corners to a very smooth curve. The points you drew are kept, so this can always be changed back">Smoothing <input type="range" id="lkSm" min="0" max="4" step="1" value="1"><output id="lkSmOut">Normal</output></label>
+      <div class="row" id="lkEndsRow">
+        <label class="sl" title="The shape of the line's ends">Ends <select id="lkCap"><option value="round">Round</option><option value="butt">Flat</option><option value="square">Square</option><option value="" disabled hidden>Mixed</option></select></label>
+        <label class="sl" title="The shape of the line's corners">Corners <select id="lkJoin"><option value="round">Round</option><option value="miter">Pointed</option><option value="bevel">Cut</option><option value="" disabled hidden>Mixed</option></select></label>
+      </div>
+      <h3 class="look-h">Motion</h3>
+      <div class="row">
+        <label class="sl" id="lkWaRow" title="How far this stroke jitters between frames. Strokes follow their layer unless given an amount of their own">Wiggle <input type="range" id="lkWa" min="0" max="8" step="0.5" value="2"><output id="lkWaOut">2</output></label>
+        <button class="small" id="lkWaAuto" title="Follow the layer's wiggle amount again">Use layer</button>
+      </div>
+      <label class="sl" id="lkWfRow" title="How often the wiggle changes">Wiggle changes <select id="lkWf"><option value="1">every frame</option><option value="2">every 2nd frame</option><option value="3">every 3rd frame</option><option value="4">every 4th frame</option><option value="" disabled hidden>mixed</option></select></label>
+      <label class="sl" id="lkMoRow" title="A second kind of movement on top of the wiggle">Motion <select id="lkMo"></select></label>
+      <p class="pop-hint" id="lkMoHint"></p>
+      <label class="sl" id="lkMiRow" title="How strong the motion is">Strength <input type="range" id="lkMi" min="10" max="100" step="5" value="50"><output id="lkMiOut">50%</output></label>
+      <label class="sl" id="lkMsRow" title="How many times the motion repeats in one loop of the animation">Speed <select id="lkMs"><option value="" disabled hidden>Mixed</option></select></label>
+      <label class="sl" id="lkMfRow" title="The length of one wave">Wave length <input type="range" id="lkMf" min="6" max="400" step="2" value="48"><output id="lkMfOut"></output></label>
+      <label class="sl" id="lkMpRow" title="Where in its cycle the motion starts. Give strokes different starts so they move one after another">Starts at <input type="range" id="lkMp" min="0" max="95" step="5" value="0"><output id="lkMpOut">0%</output></label>
+      <div class="row">
+        <button class="small" id="lkReset" title="Back to a plain line. Colour and width are kept">Reset</button>
+        <button class="small" id="lkCopy" title="Copy this look: colour, width, style and motion">Copy look</button>
+        <button class="small" id="lkPaste" title="Give the copied look to the selection, or to the brush">Paste look</button>
+        <button class="small" id="lkLinked" hidden title="Give this look to the same element on every other frame (elements made by Duplicate frame)">Apply to every frame</button>
+      </div>
+      <p class="pop-hint" id="lkCost" aria-live="polite"></p>
+    </div>
+  </div>
   <div class="row penrow" id="penRow" hidden>
     <label class="sl" title="How pen pressure changes the line width. Off draws an even line. Works with a stylus; the pencil tool only">Pressure
       <select id="penPressure"><option value="off">Off</option><option value="soft">Soft</option><option value="linear">Linear</option><option value="firm">Firm</option></select></label>
@@ -589,6 +718,7 @@ html.booting body > *:not(header){visibility:hidden}
   <button class="small" id="wigScope" aria-pressed="false" title="Amount applies to every layer, or only the selected layer">All layers</button>
   <label class="sl" title="Frames per second">Speed <input type="range" id="fps" min="2" max="16" value="8"><output id="fpsOut">8</output></label>
   <label class="sl" id="framesRow" title="How many jittered copies cycle. Fewer frames = smaller file">Frames <input type="range" id="frames" min="2" max="12" value="3"><output id="framesOut">3</output></label>
+  <label class="sl" title="How the frames play, here and in every export">Play <select id="loopMode"></select></label>
   <span class="spacer"></span>
   <button id="play" aria-pressed="true" title="Play / pause the preview (Space)">Pause</button>
 </div>
@@ -660,6 +790,31 @@ html.booting body > *:not(header){visibility:hidden}
   <button class="mtab" data-panel="mint" aria-pressed="false">Mint</button>
 </nav>
 </main>
+<div class="fpop" id="stylePop" role="dialog" aria-label="Stroke styles" hidden>
+  <div class="pop-h"><b>Stroke style</b><button class="small pop-x" aria-label="Close stroke styles">×</button></div>
+  <div id="styleBody"></div>
+  <p class="pop-hint">Hover or focus a style to see it move. ★ keeps a favourite at the top; on a touch screen, hold a style to do the same.</p>
+  <div class="row">
+    <button class="small" id="styleSave" title="Keep the current look (style, settings and motion) as a preset of your own">Save as preset…</button>
+    <button class="small" id="styleReset" title="Back to a plain solid line">Reset to default</button>
+  </div>
+</div>
+<div class="fpop" id="onionPop" role="dialog" aria-label="Onion skin" hidden>
+  <div class="pop-h"><b>Onion skin</b><button class="small pop-x" aria-label="Close onion skin settings">×</button></div>
+  <div class="row"><button class="small" id="onionOn" aria-pressed="true" title="Show or hide the onion skin">On</button><span class="pop-hint">Only in the editor. Never exported or minted.</span></div>
+  <div class="row">
+    <button class="small" id="onionPrev" aria-pressed="true" title="Show the frames before this one">Before</button>
+    <label class="sl">Frames <select id="onionPrevN"><option>1</option><option>2</option><option>3</option></select></label>
+    <label class="sl">Colour <input type="color" id="onionPrevC" value="#e0457b"></label>
+  </div>
+  <div class="row">
+    <button class="small" id="onionNext" aria-pressed="true" title="Show the frames after this one">After</button>
+    <label class="sl">Frames <select id="onionNextN"><option>1</option><option>2</option><option>3</option></select></label>
+    <label class="sl">Colour <input type="color" id="onionNextC" value="#1f9d6b"></label>
+  </div>
+  <label class="sl">Opacity <input type="range" id="onionOp" min="5" max="80" step="5" value="30"><output id="onionOpOut">30%</output></label>
+</div>
+<div class="fpop menu" id="frMenu" role="menu" aria-label="Frame actions" hidden></div>
 <div class="toast" id="toast"></div>
 <div class="veil" id="tipVeil" role="dialog" aria-modal="true" aria-labelledby="tipTitle"><div class="dlg tip">
   <p id="tipTitle"><strong>Tip the artist ♥</strong><br><span class="dim">Thanks for drawing with ChainPainter.</span></p>
@@ -2242,6 +2397,8 @@ const S = {
   layers: [], active: 0, name: 'untitled', desc: '',
   abxChain: 'ethereum',
   anim: false, cur: 0, // frame-by-frame mode and the frame being edited
+  hold: undefined,     // ticks each frame stays up: [1, 2, …], or undefined when every frame lasts one tick
+  loop: 'loop',        // how the frames play: loop, pingpong, reverse or once
 };
 const PALETTE = ['#161616','#ffffff','#7a7a7a','#c3c3c3','#ff2a2a','#ff8a00','#ffe600','#2fd12f','#00b7a5','#1f6bff','#7a2bff','#ff3fb3','#7a3b00'];
 // Brinkman pastels: hidden until you press B or tap the secret spot beside the credit link.
@@ -2316,60 +2473,115 @@ function moveLayer(dx, dy){
 // as one image, exactly like the exported SVG. Bitmaps are kept per layer and frame while memory allows, so
 // playback and live drawing mostly copy pixels instead of re-stroking every path.
 const cv = $('c'), ctx = cv.getContext('2d');
-let frame = 0, lastTick = 0, live = null, dpr = 1, dirty = true;
-let allFrames = false, onionOn = true;
+let frame = 0, lastTick = 0, live = null, dpr = 1, dirty = true;   // frame: ticks played so far (one tick is 1/fps s)
+let allFrames = false;
+// Onion skin: faint, tinted copies of the frames around the one being edited. An editor aid only: it is painted
+// into the preview bitmaps, which no export reads.
+const ONION = { on: true, prev: 1, next: 1, showPrev: true, showNext: true, opacity: 0.3, cPrev: '#e0457b', cNext: '#1f9d6b' };
+try {
+  const v = JSON.parse(localStorage.getItem('chainpainter:onion') || 'null');
+  if (v && typeof v === 'object'){
+    ONION.on = v.on !== false; ONION.showPrev = v.showPrev !== false; ONION.showNext = v.showNext !== false;
+    for (const k of ['prev', 'next']) if (Number.isInteger(v[k])) ONION[k] = Math.max(1, Math.min(3, v[k]));
+    if (typeof v.opacity === 'number') ONION.opacity = Math.max(0.05, Math.min(0.8, v.opacity));
+    for (const k of ['cPrev', 'cNext']) ONION[k] = safeColor(v[k], ONION[k]);
+  }
+} catch { /* defaults */ }
+const onionKey = () => [ONION.showPrev ? ONION.prev : 0, ONION.showNext ? ONION.next : 0, ONION.opacity, ONION.cPrev, ONION.cNext].join(',');
 // The frame loop runs only while there is something to do: the animation is playing, or a repaint is pending.
 // An idle editor, a paused drawing and a background tab schedule no frames at all.
 let looping = false;
 const wake = () => { if (!looping && !document.hidden){ looping = true; requestAnimationFrame(loop); } };
 const touch = () => { dirty = true; wake(); };   // something visible changed: repaint on the next display frame
 const requestDraw = touch;
+// Playback follows the document's own timing (frame holds and loop mode, see lib/timeline.js), the same order the
+// export and the GIF use. playRange narrows it to some frames while "Play selection" is on: a preview, never exported.
+let playRange = null;
+const playOrder = () => playSeq(S, S.frames, playRange);
 // The frame on screen: the frame being edited when paused in frame-by-frame mode, else the playhead.
-const dispFrame = () => (S.anim && !S.playing) ? S.cur : frame % S.frames;
+const dispFrame = () => (S.anim && !S.playing) ? S.cur : frameAtTick(playOrder(), frame, S.loop === 'once');
+const seekFrame = f => { frame = tickOfFrame(playOrder(), f); };
 
-// Path data and Path2D objects per stroke and frame. A stroke object never changes, so its entry stays valid until
-// a setting that shapes the wobble (amount, frame count, seed) does.
+// What to paint for each stroke on each frame (see strokeParts in lib/style.js), with the Path2D objects made from
+// it. A stroke object never changes, so its entry stays valid until a setting that shapes it (its wiggle amount,
+// the frame count, the seed) does.
 const pathCache = new WeakMap();
-function pathsOf(st, L){
-  const amp = layerAmp(L, S), sig = amp + '|' + S.frames + '|' + S.seed;
+function partsOf(st, L){
+  const amp = strokeAmp(st, L, S), sig = amp + '|' + S.frames + '|' + S.seed;
   let e = pathCache.get(st);
-  if (!e || e.sig !== sig){ e = { sig, d: framePaths(st, st.j, amp, S.seed, S.frames), p: [] }; pathCache.set(st, e); }
-  return e;
+  if (!e || e.sig !== sig){ e = { sig, parts: strokeFrames(st, amp, S.seed, S.frames) }; pathCache.set(st, e); }
+  return e.parts;
 }
-const dOf = (st, L) => pathsOf(st, L).d;
-const cachedPath = (st, L, f) => { const e = pathsOf(st, L); return e.p[f] || (e.p[f] = new Path2D(e.d[f])); };
+const cachedParts = (st, L, f) => partsOf(st, L)[f];
 // Strokes still being drawn or dragged change on every pointer move, so they are computed fresh and never cached.
-const freshPath = (st, L, f) => new Path2D(framePath(st, st.j, layerAmp(L, S), S.seed, f));
+const freshParts = (st, L, f) => strokeParts(st, strokeAmp(st, L, S), S.seed, f, S.frames);
+const pathOfPart = p => p.p || (p.p = new Path2D(p.d));
 
-function paintStroke(c, st, path){
+// A see-through filled shape is painted whole and then faded, the way the SVG's opacity attribute does it;
+// painting its fill and its edge separately would show the edge twice as dark.
+let fadeC = null;
+function fadeIn(c, alpha, st, fn){
+  const W = c.canvas.width, H = c.canvas.height, m = c.getTransform();
+  if (!fadeC) fadeC = document.createElement('canvas');
+  if (fadeC.width !== W || fadeC.height !== H){ fadeC.width = W; fadeC.height = H; }
+  const bb = ptsBBox(st.pts), pad = (st.fill ? 4 : st.size * 2) + 16 + lookReach(st);
+  const cs = [[bb[0] - pad, bb[1] - pad], [bb[2] + pad, bb[1] - pad], [bb[2] + pad, bb[3] + pad], [bb[0] - pad, bb[3] + pad]].map(([x, y]) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f]);
+  const x0 = Math.max(0, Math.floor(Math.min(...cs.map(q => q[0])))), y0 = Math.max(0, Math.floor(Math.min(...cs.map(q => q[1]))));
+  const x1 = Math.min(W, Math.ceil(Math.max(...cs.map(q => q[0])))), y1 = Math.min(H, Math.ceil(Math.max(...cs.map(q => q[1]))));
+  if (x1 <= x0 || y1 <= y0) return;
+  const g = fadeC.getContext('2d');
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.clearRect(x0, y0, x1 - x0, y1 - y0);
+  g.beginPath(); g.rect(x0, y0, x1 - x0, y1 - y0); g.clip(); g.setTransform(m); fn(g); g.restore();
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = alpha; c.drawImage(fadeC, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0); c.restore();
+}
+function paintStroke(c, st, parts){
   c.globalCompositeOperation = st.erase ? 'destination-out' : 'source-over';
-  const kind = kindOf(st);
-  if (kind){ // filled region, plus a thin same-colour stroke so no anti-aliased seam shows under an outline
-    c.fillStyle = st.color; if (kind === 'F') c.fill(path, 'evenodd'); else c.fill(path);
-    c.strokeStyle = st.color; c.lineWidth = 2; c.lineCap = 'round'; c.lineJoin = 'round'; c.stroke(path); return;
+  for (const p of parts){
+    const path = pathOfPart(p), a = st.erase || p.o === undefined ? 1 : p.o;
+    if (p.k){ // filled region, plus a thin same-colour stroke so no anti-aliased seam shows under an outline
+      const fill = g => { g.fillStyle = p.c; if (p.k === 'F') g.fill(path, 'evenodd'); else g.fill(path); g.strokeStyle = p.c; g.lineWidth = 2; g.lineCap = 'round'; g.lineJoin = 'round'; g.stroke(path); };
+      if (a < 1) fadeIn(c, a, st, fill); else fill(c);
+      continue;
+    }
+    c.strokeStyle = st.erase ? '#000' : p.c;
+    c.lineWidth = p.w; c.lineCap = p.cap || 'round'; c.lineJoin = p.join || 'round'; c.miterLimit = 4;
+    if (p.dash){ c.setLineDash(p.dash.split(' ').map(Number)); c.lineDashOffset = p.off || 0; }
+    if (p.echo) for (const [dx, dy, o] of p.echo){ c.globalAlpha = a * o; c.translate(dx, dy); c.stroke(path); c.translate(-dx, -dy); }
+    c.globalAlpha = a; c.stroke(path); c.globalAlpha = 1;
+    if (p.dash){ c.setLineDash([]); c.lineDashOffset = 0; }
   }
-  c.strokeStyle = st.erase ? '#000' : st.color;
-  c.lineWidth = st.size; c.lineCap = 'round'; c.lineJoin = 'round';
-  c.stroke(path);
 }
 // Paints strokes in drawing order on frame f: erasers cut what came before them, symmetry copies are placed with
-// the same matrices the export writes into <use transform>. pathFor(stroke) → Path2D.
-function paintList(c, list, f, pathFor){
+// the same matrices the export writes into <use transform>. partsOfStroke(stroke) → the parts to paint.
+function paintList(c, list, f, partsOfStroke){
   for (const b of layerBlocks(list, f)) for (const [run, mats] of symRuns(b.items)) for (const m of symPlan(mats).order){
     if (m !== M_ID){ c.save(); c.transform(...m); }
-    for (const st of run) paintStroke(c, st, pathFor(st));
+    for (const st of run) paintStroke(c, st, partsOfStroke(st));
     if (m !== M_ID) c.restore();
   }
   c.globalCompositeOperation = 'source-over';
 }
+let onionC = null;
+function paintOnion(c, L, f){
+  const W = c.canvas.width, H = c.canvas.height, m = c.getTransform();
+  const ghost = (pf, color, alpha) => {
+    if (pf < 0 || pf >= S.frames) return;
+    const list = L.strokes.filter(st => st.f === pf && !st.erase); if (!list.length) return;
+    if (!onionC) onionC = document.createElement('canvas');
+    if (onionC.width !== W || onionC.height !== H){ onionC.width = W; onionC.height = H; }
+    const g = onionC.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, W, H); g.setTransform(m);
+    paintList(g, list, pf, st => cachedParts(st, L, pf));
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = color; g.fillRect(0, 0, W, H);
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = alpha; c.drawImage(onionC, 0, 0); c.restore();
+  };
+  // nearer frames are stronger; frames still to come are a little fainter than the ones already drawn
+  if (ONION.showPrev) for (let d = ONION.prev; d >= 1; d--) ghost(f - d, ONION.cPrev, ONION.opacity / d);
+  if (ONION.showNext) for (let d = ONION.next; d >= 1; d--) ghost(f + d, ONION.cNext, ONION.opacity * 0.7 / d);
+}
 function paintLayerInto(c, L, f, onion){
-  if (onion){
-    for (const [pf, a] of [[f - 1, 0.28], [f + 1, 0.14]]){
-      if (pf < 0 || pf >= S.frames) continue;
-      c.globalAlpha = a; paintList(c, L.strokes.filter(st => st.f === pf && !st.erase), pf, st => cachedPath(st, L, pf)); c.globalAlpha = 1;
-    }
-  }
-  paintList(c, L.strokes, f, st => cachedPath(st, L, f));
+  if (onion) paintOnion(c, L, f);
+  paintList(c, L.strokes, f, st => cachedParts(st, L, f));
 }
 
 // Bitmap cache: "layer:frame" → canvas, least recently used first. The budget is a pixel count, so a big canvas keeps
@@ -2382,7 +2594,7 @@ const coarse = matchMedia('(pointer:coarse)').matches;
 function bitmapBudget(){ return Math.max(S.layers.length + 1, Math.floor((coarse ? 24e6 : 72e6) / Math.max(1, cv.width * cv.height))); }
 function dropBitmaps(){ for (const e of bitmaps.values()) spare.push(e.cv); bitmaps.clear(); spare.length = Math.min(spare.length, 4); }
 function layerBitmap(li, f, onion){
-  const L = S.layers[li], key = li + ':' + f, stamp = layerAmp(L, S) + '|' + S.frames + '|' + S.seed + '|' + cv.width + 'x' + cv.height + (onion ? '|o' : '');
+  const L = S.layers[li], key = li + ':' + f, stamp = layerAmp(L, S) + '|' + S.frames + '|' + S.seed + '|' + cv.width + 'x' + cv.height + (onion ? '|o' + onionKey() : '');
   let e = bitmaps.get(key);
   if (e){ bitmaps.delete(key); const r = e.refs, n = L.strokes; if (e.stamp === stamp && r.length === n.length && r.every((st, i) => st === n[i])){ bitmaps.set(key, e); return e.cv; } }
   else {
@@ -2435,7 +2647,7 @@ function drawGlitch(target, src, li, f, k, alpha = 1){   // src: the rendered la
 function draw(){
   dirty = false; if (S.playing) wake();
   const f = dispFrame();
-  const onion = S.anim && !S.playing && onionOn && !viewing;
+  const onion = S.anim && !S.playing && ONION.on && !viewing;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
   ctx.fillStyle = S.bg; ctx.fillRect(0, 0, cv.width, cv.height);
@@ -2444,10 +2656,10 @@ function draw(){
     const swap = previewLayer(li), extra = liveStrokes(li);
     if (!L.strokes.length && !swap && !extra) return;
     let o;
-    if (swap){ const c = scratchFrom(null); paintList(c, swap.list, f, st => swap.fresh.has(st) ? freshPath(st, L, f) : cachedPath(st, L, f)); o = scratchC; }
+    if (swap){ const c = scratchFrom(null); paintList(c, swap.list, f, st => swap.fresh.has(st) ? freshParts(st, L, f) : cachedParts(st, L, f)); o = scratchC; }
     else {
       o = layerBitmap(li, f, onion);
-      if (extra){ const c = scratchFrom(o); paintList(c, extra, f, st => freshPath(st, L, f)); o = scratchC; }
+      if (extra){ const c = scratchFrom(o); paintList(c, extra, f, st => freshParts(st, L, f)); o = scratchC; }
     }
     if (L.glitch) drawGlitch(ctx, o, li, f, dpr, layerAlpha(L)); else { ctx.globalAlpha = layerAlpha(L); ctx.drawImage(o, 0, 0); ctx.globalAlpha = 1; }
   });
@@ -2472,7 +2684,10 @@ const FULL_MSG = 'Canvas is full — 96 KB reached. ' + FULL_HINT;
 // when something asked for it. Nothing is painted while the tab is hidden.
 function loop(t){
   if (document.hidden){ looping = false; return; }
-  if (S.playing && t - lastTick >= 1000 / S.fps){ lastTick = t; frame++; dirty = true; }
+  if (S.playing && t - lastTick >= 1000 / S.fps){
+    lastTick = t; frame++; dirty = true; tlTick();
+    if (S.loop === 'once' && frame >= seqTicks(playOrder())){ frame = seqTicks(playOrder()) - 1; draw(); looping = false; stopAtEnd(); return; }   // played through once: rest on the last frame
+  }
   if (dirty) draw();
   if (S.playing) requestAnimationFrame(loop); else looping = false;
 }
@@ -2518,7 +2733,7 @@ function boundaryMask(){
   S.layers.forEach(L => {
     if (!L.visible || !L.strokes.length) return;
     tc.globalCompositeOperation = 'source-over'; tc.clearRect(0, 0, W, H);
-    paintList(tc, L.strokes.filter(st => !st.fill), dispFrame(), st => new Path2D(basePath(st)));
+    paintList(tc, L.strokes.filter(st => !st.fill), dispFrame(), st => strokeParts(st, 0, S.seed, dispFrame(), S.frames));   // as styled, without the wobble
     mc.globalCompositeOperation = 'source-over'; mc.drawImage(t, 0, 0);
   });
   const d = mc.getImageData(0, 0, W, H).data, mask = new Uint8Array(W * H);
@@ -2735,6 +2950,7 @@ function drawAct(start, e0){
   const sensitive = tool === 'pen' && INPUT.pressure !== 'off' && e0.pointerType === 'pen', praw = sensitive ? [pressureOf(e0)] : null;
   const st = live = { color: S.color, size: S.size, pts: [start], closed: false, sharp: false, j: newSeed() };
   if (tool === 'eraser') st.erase = true;
+  Object.assign(st, lookForNew(st));   // the brush's style and motion; shows while drawing
   if (S.anim && !allFrames) st.f = S.cur;
   const mats = currentSym(); if (mats.length) st.sym = mats;   // mirrored copies show while drawing and are stored as one stroke
   const rebuild = () => {
@@ -2758,6 +2974,7 @@ function drawAct(start, e0){
       if (freehand){ raw.push(p); if (praw) praw.push(praw[praw.length - 1]); rebuild(); } else add(ev, p);
       st.pts = st.pts.map(([x, y]) => [Math.round(x), Math.round(y)]);
       if (st.pw){ const tidy = tidyPressure(st.pw, st.size); if (tidy.pw) st.pw = tidy.pw; else { delete st.pw; st.size = tidy.size; } }
+      { const look = lookForNew(st); for (const k of LOOK_KEYS) delete st[k]; Object.assign(st, look); }   // settled against the finished shape
       const L = layer(); L.strokes.push(st); live = null;
       if (budgetBytes() > LIMIT()){ L.strokes.pop(); flashCanvas(); toast('That stroke would go over 96 KB. ' + FULL_HINT); return; }
       invalidate(); draw();
@@ -2766,6 +2983,8 @@ function drawAct(start, e0){
   };
 }
 cv.addEventListener('pointerdown', e => {
+  // Working on the canvas takes the keyboard back from the timeline, so arrows and Delete act on the drawing again.
+  if (document.activeElement && $('framesBar').contains(document.activeElement)) document.activeElement.blur();
   if (viewing || act) return;
   const a = pickAct(e, pos(e)); if (!a) return;
   e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch { /* synthetic pointers cannot be captured */ }
@@ -2961,10 +3180,10 @@ function selPaste(text){
 const typingIn = t => t && (t.isContentEditable || (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && t.type !== 'range' && t.type !== 'color' && t.type !== 'checkbox'));
 const pageTextSelected = () => { const s = window.getSelection && window.getSelection(); return !!(s && String(s)); };
 // The browser's own copy / cut / paste events: nothing is intercepted while typing or while page text is selected.
-document.addEventListener('copy', e => { if (viewing || S.tool !== 'select' || typingIn(e.target) || pageTextSelected()) return; selCopy(e); });
-document.addEventListener('cut', e => { if (viewing || S.tool !== 'select' || typingIn(e.target) || pageTextSelected()) return; if (selCopy(e)) applySel(deleteSelection(selLayers(), selNow())); });
+document.addEventListener('copy', e => { if (viewing || S.tool !== 'select' || typingIn(e.target) || pageTextSelected() || tlFocused()) return; selCopy(e); });
+document.addEventListener('cut', e => { if (viewing || S.tool !== 'select' || typingIn(e.target) || pageTextSelected() || tlFocused()) return; if (selCopy(e)) applySel(deleteSelection(selLayers(), selNow())); });
 document.addEventListener('paste', e => {
-  if (viewing || typingIn(e.target) || document.querySelector('#veil.open')) return;
+  if (viewing || typingIn(e.target) || document.querySelector('#veil.open') || tlFocused()) return;
   const text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
   if (selPaste(text)) e.preventDefault();
 });
@@ -3072,12 +3291,15 @@ function regionAct(start, e0, base){
 }
 // What a press with the Select tool starts.
 function selectAct(e, p){
-  if (S.anim && S.playing) $('play').click();   // work on a still frame
-  const order = selOrder(), f = selFrame(), touchy = e.pointerType === 'touch', cur = selNow();
+  const order = selOrder(), touchy = e.pointerType === 'touch'; let cur = selNow();
   if (!order.length){ toast(layer().locked ? 'This layer is locked. Unlock it, or turn on All layers' : 'This layer is hidden'); return null; }
   const zone = cur.size ? selZone(p, touchy) : null;
   if (zone && zone !== 'in') return transformAct(zone, p, e);
+  // The animation can keep playing: a press picks from the frame on screen at that moment, and that frame becomes
+  // the one being edited (it is where Pause lands).
+  const rolling = S.anim && S.playing, f = rolling ? dispFrame() : selFrame();
   const hit = pickStroke(S.layers, order, p, f, (touchy ? 12 : 4) * unitPx());
+  if (rolling && f !== S.cur && (hit ? !cur.has(hit) : zone !== 'in')){ S.cur = f; TL.sel = new Set([f]); TL.anchor = f; cur = selNow(); }
   if (hit){
     const grp = withGroups(S.layers, order, [hit], f);
     if (e.shiftKey){ const next = new Set(cur); if (cur.has(hit)) for (const st of grp) next.delete(st); else for (const st of grp) next.add(st); setSelection(next); return next.has(hit) ? transformAct('in', p, e) : null; }
@@ -3104,15 +3326,15 @@ overlays.push(c => {
     c.fillStyle = 'rgba(255,92,58,.10)'; c.fill(); c.setLineDash([5 * u, 4 * u]); c.strokeStyle = '#ff5c3a'; c.lineWidth = 1.5 * u; c.stroke(); c.setLineDash([]);
   }
   const cur = selNow();
-  if (cur.size && !(S.anim && S.playing)){
+  if (cur.size){
     const pv = selPreview(), T = pv ? pv.T : null, shownSet = pv ? pv.res.sel : cur, f = dispFrame();
     // a hairline along every selected stroke, so it is clear what is selected (also for erasers, which are invisible)
     c.strokeStyle = '#ff5c3a'; c.lineWidth = 1.25 * u; c.globalAlpha = 0.9;
     S.layers.forEach((L, li) => {
       const list = pv ? pv.res.layers[li] : L.strokes;
       for (const st of list){ if (!shownSet.has(st) || !inFrame(st, f)) continue;
-        const path = (pv && pv.fresh.has(st)) ? freshPath(st, L, f) : cachedPath(st, L, f);
-        for (const m of copiesOf(st)){ if (m !== M_ID){ c.save(); c.transform(...m); } c.stroke(path); if (m !== M_ID) c.restore(); } }
+        const parts = (pv && pv.fresh.has(st)) ? freshParts(st, L, f) : cachedParts(st, L, f);
+        for (const m of copiesOf(st)){ if (m !== M_ID){ c.save(); c.transform(...m); } for (const part of parts) c.stroke(pathOfPart(part)); if (m !== M_ID) c.restore(); } }
     });
     c.globalAlpha = 1;
     const b = (d && d.box) || selBox();
@@ -3139,6 +3361,7 @@ overlays.push(c => {
 
 // ----- the options bar -----
 function renderSel(){
+  renderLook();   // the look panel follows the selection
   const bar = $('selBar'); if (!bar) return;
   const on = S.tool === 'select' && !viewing; bar.hidden = !on; if (!on) return;
   const cur = selNow(), n = cur.size, grouped = n > 0 && [...cur].some(st => st.g);
@@ -3146,7 +3369,7 @@ function renderSel(){
   $('selLasso').setAttribute('aria-pressed', String(SEL.lasso)); $('selLasso').textContent = SEL.lasso ? 'Lasso' : 'Marquee';
   $('selAcross').setAttribute('aria-pressed', String(SEL.across)); $('selSnap').setAttribute('aria-pressed', String(SEL.snap));
   $('selScopeRow').hidden = !S.anim; $('selScope').value = SEL.scope;
-  for (const id of ['selFlipH', 'selFlipV', 'selRotL', 'selRotR', 'selDup', 'selDel', 'selFwd', 'selBack', 'selCopy']) $(id).disabled = !n;
+  for (const id of ['selFlipH', 'selFlipV', 'selRotL', 'selRotR', 'selDup', 'selDel', 'selFwd', 'selBack', 'selCopy', 'selLook']) $(id).disabled = !n;
   $('selGroup').disabled = n < 2; $('selUngroup').disabled = !grouped; $('selPaste').disabled = !clipMem && !(navigator.clipboard && navigator.clipboard.readText);
   const to = $('selTo'); to.innerHTML = '';
   const first = document.createElement('option'); first.value = ''; first.textContent = 'To layer…'; to.appendChild(first);
@@ -3158,6 +3381,14 @@ $('selAcross').addEventListener('click', () => { SEL.across = !SEL.across; rende
 $('selSnap').addEventListener('click', () => { SEL.snap = !SEL.snap; renderSel(); });
 $('selScope').addEventListener('change', e => { SEL.scope = e.target.value; });
 $('selAll').addEventListener('click', selectAll);
+// Opens the look panel on the selection: in the sidebar on a wide screen, in the Brush sheet on a phone.
+$('selLook').addEventListener('click', () => {
+  if (!selNeed()) return;
+  if (!lookOpen) $('lookMore').click();
+  if (document.body.classList.contains('mobile')){ if (panelOpen !== 'color') setPanel('color'); }
+  else { const sec = $('look').closest('.sec, .bar, section'); if (sec && sec.classList.contains('collapsed')){ const h = sec.querySelector('.sec-h, h2 button, [aria-expanded]'); if (h) h.click(); } }
+  $('look').scrollIntoView({ block: 'nearest' }); $('styleBtn').focus({ preventScroll: true });
+});
 $('selFlipH').addEventListener('click', () => selFlip(false)); $('selFlipV').addEventListener('click', () => selFlip(true));
 $('selRotL').addEventListener('click', () => selRotate(-90)); $('selRotR').addEventListener('click', () => selRotate(90));
 $('selDup').addEventListener('click', selDuplicate); $('selDel').addEventListener('click', selDelete);
@@ -3293,13 +3524,39 @@ function copyDialog(text, label){
   $('dlgNo').onclick = done; v.onclick = e => { if (e.target === v) done(); }; inp.onkeydown = e => { if (e.key === 'Escape') done(); };
   setTimeout(() => { inp.focus(); try { inp.setSelectionRange(0, text.length); } catch {} }, 0);
 }
+// A floating panel opened by a button (a bottom sheet on phones, see styles.css). It sits directly in <body>, so no
+// scrolling container can clip it. A click outside or Escape closes it, and focus goes back to the button.
+// open({ x, y }) puts it at a point instead (a context menu).
+const floatPops = [];
+function floatPop(pop, btn, { onOpen, onClose } = {}){
+  let anchor = null;
+  const place = () => {
+    if (document.body.classList.contains('mobile')){ pop.style.left = pop.style.top = ''; return; }
+    const r = anchor ? { left: anchor.x, right: anchor.x, top: anchor.y, bottom: anchor.y } : btn.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight, vw = window.innerWidth, vh = window.innerHeight;
+    pop.style.left = Math.max(8, Math.min(vw - w - 8, r.left)) + 'px';
+    pop.style.top = (r.bottom + 6 + h <= vh - 8 ? r.bottom + 6 : Math.max(8, r.top - 6 - h)) + 'px';
+  };
+  const ctl = {
+    open(at){ for (const o of floatPops) if (o !== ctl) o.close(); anchor = at || null; pop.hidden = false; if (btn) btn.setAttribute('aria-expanded', 'true'); if (onOpen) onOpen(); place(); },
+    close(focus){ if (pop.hidden) return; pop.hidden = true; if (btn){ btn.setAttribute('aria-expanded', 'false'); if (focus) btn.focus({ preventScroll: true }); } if (onClose) onClose(); },
+    toggle(){ if (pop.hidden) ctl.open(); else ctl.close(true); }, place,
+  };
+  if (btn) btn.addEventListener('click', () => ctl.toggle());
+  // Escape closes it wherever the focus is, unless a question is open on top of it.
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !pop.hidden && !document.querySelector('.veil.open')){ e.preventDefault(); e.stopPropagation(); ctl.close(true); } }, true);
+  document.addEventListener('pointerdown', e => { if (!pop.hidden && !pop.contains(e.target) && !(btn && btn.contains(e.target)) && !(e.target.closest && e.target.closest('.veil'))) ctl.close(false); }, true);   // a question asked from the panel leaves it open
+  window.addEventListener('resize', () => { if (!pop.hidden) place(); });
+  const x = pop.querySelector('.pop-x'); if (x) x.addEventListener('click', () => ctl.close(true));
+  floatPops.push(ctl); return ctl;
+}
 const SHORTCUTS = [
     ['Tools', [['P', 'Pencil'], ['L', 'Line'], ['R', 'Rectangle'], ['O', 'Ellipse'], ['E', 'Eraser'], ['G', 'Fill bucket'], ['V', 'Select'], ['M', 'Move layer']]],
     ['Select tool', [['Click', 'Select a stroke (or its group)'], ['Drag', 'Marquee or lasso around strokes'], ['Shift click', 'Add to or remove from the selection'], ['Ctrl/⌘ A', 'Select all on the layer'], ['Arrows', 'Nudge 1 px (Shift: 10 px)'], ['Delete', 'Delete the selection'], ['Ctrl/⌘ D', 'Duplicate'], ['Ctrl/⌘ C / X / V', 'Copy, cut, paste'], ['Ctrl/⌘ G', 'Group (Shift: ungroup)'], ['Ctrl/⌘ ] / [', 'Bring forward / send backward'], ['Shift while dragging', 'Move straight, scale freely, rotate in 15° steps'], ['Alt while scaling', 'Scale about the centre'], ['Esc', 'Cancel, or let go of the selection']]],
     ['Drawing', [['[  ]', 'Brush size'], ['Y', 'Symmetry on / off'], ['Pinch / Ctrl+scroll', 'Zoom the canvas'], ['Ctrl/⌘ Z', 'Undo'], ['Shift Ctrl/⌘ Z', 'Redo'], ['Arrows', 'Nudge layer (Move tool)'], ['Shift Arrows', 'Nudge 10 px']]],
-    ['Frames', [[', .', 'Previous / next frame (frame-by-frame)']]],
+    ['Frames', [[', .', 'Previous / next frame (frame-by-frame)'], ['← →', 'Previous / next frame, with the timeline in focus'], ['Shift ← →', 'Select more frames, with the timeline in focus'], ['Shift D', 'Duplicate the selected frames, with the timeline in focus'], ['Delete', 'Delete the selected frames, with the timeline in focus'], ['Ctrl/⌘ C  V', 'Copy and paste frames, with the timeline in focus'], ['Shift click', 'Select a run of frames'], ['Ctrl/⌘ click', 'Add or remove one frame from the selection'], ['Drag a frame', 'Move it to another place'], ['Right-click a frame', 'Frame menu: hold, copy, paste, insert, move, play a range'], ['Drag the bar above the frames', 'Scrub the playhead']]],
+    ['Stroke look', [['Select, then Edit look', 'Change colour, width, opacity, style and motion of drawn strokes'], ['Click a swatch', 'Recolour the selected strokes (Select tool)']]],
     ['App', [['Space', 'Play / pause'], ['Ctrl/⌘ S', 'Save project'], ['F', 'Full screen'], ['?', 'This list (it has a search box)']]],
-    ['Touch and stylus', [['Two-finger tap', 'Undo'], ['Three-finger tap', 'Redo'], ['Pinch', 'Zoom the canvas'], ['Two-finger drag', 'Pan the canvas'], ['Finger drag in pen-only mode', 'Pan, so only the stylus draws'], ['Long press a colour you added', 'Remove it from the palette (keyboard: Delete)'], ['Tab strip', 'Open a panel; tap it again or press Esc to close']]],
+    ['Touch and stylus', [['Two-finger tap', 'Undo'], ['Three-finger tap', 'Redo'], ['Pinch', 'Zoom the canvas'], ['Two-finger drag', 'Pan the canvas'], ['Finger drag in pen-only mode', 'Pan, so only the stylus draws'], ['Long press a frame', 'Frame menu; keep holding and drag to move the frame'], ['Swipe the frame strip', 'Scroll through the frames'], ['Long press a colour you added', 'Remove it from the palette (keyboard: Delete)'], ['Tab strip', 'Open a panel; tap it again or press Esc to close']]],
   ];
 // The shortcut reference: every shortcut and gesture in one list, with a search box that filters as you type.
 function showHelp(){
@@ -3350,7 +3607,7 @@ function renderPalette(){
   const mk = (c, cls) => {
     const b = document.createElement('button'); b.className = 'swatch' + cls; b.style.background = c; b.dataset.color = c; b.title = c;
     b.setAttribute('aria-pressed', c === S.color ? 'true' : 'false');
-    b.addEventListener('click', () => { if (!b.dataset.held) setColor(c); delete b.dataset.held; });
+    b.addEventListener('click', () => { if (!b.dataset.held) pickColor(c); delete b.dataset.held; });
     pal.appendChild(b); return b;
   };
   PALETTE.forEach(c => mk(c, ''));
@@ -3378,6 +3635,290 @@ function addSwatch(c){
   setColor(c);
 }
 renderPalette();
+// ---------- stroke looks: the brush's style, the inspector, the style library ----------
+// A look is how a stroke is painted and how it moves (lib/style.js). One panel edits it. With the Select tool and
+// something selected it edits those strokes; otherwise it edits the brush, which is the look new strokes get.
+// Nothing here touches a stroke's points, and every change to the drawing is one undo step.
+const LOOK = {};                                   // the brush's look
+let lookStore = { fav: [], presets: [] }, lookClip = null, lookLive = null, lookOpen = false, lookWarned = 0;
+const brushProbe = () => ({ pts: [[0, 0], [1, 1]], size: S.size, color: S.color, closed: false, sharp: false, j: 5, ...LOOK });
+try { Object.assign(LOOK, cleanLook(JSON.parse(localStorage.getItem('chainpainter:look') || '{}') || {}, brushProbe())); } catch { /* defaults */ }
+try {
+  const v = JSON.parse(localStorage.getItem('chainpainter:looks') || 'null');
+  if (v && typeof v === 'object'){
+    if (Array.isArray(v.fav)) lookStore.fav = v.fav.filter(id => STYLES[id]).slice(0, STYLE_IDS.length);
+    if (Array.isArray(v.presets)) lookStore.presets = v.presets.filter(p => p && typeof p.name === 'string' && p.look && typeof p.look === 'object').slice(0, 24)
+      .map(p => ({ name: p.name.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 24), look: cleanLook(p.look, brushProbe()) }));
+  }
+  lookOpen = localStorage.getItem('chainpainter:lookOpen') === '1';
+} catch { /* defaults */ }
+const saveLook = () => { try { localStorage.setItem('chainpainter:look', JSON.stringify(LOOK)); } catch { /* private mode */ } if (typeof autosave === 'function') autosave(); };
+const saveLookStore = () => { try { localStorage.setItem('chainpainter:looks', JSON.stringify(lookStore)); } catch { /* private mode */ } };
+// The look a stroke drawn now with this tool starts with. Erasers and fills stay plain.
+function lookForNew(st){ return (st.erase || st.fill) ? {} : cleanLook(LOOK, st); }
+
+// What the panel is editing.
+const lookTargets = () => (S.tool === 'select' && !viewing) ? [...selNow()] : [];
+const layerOfStroke = st => S.layers.find(L => L.strokes.includes(st)) || layer();
+const LOOK_READ = {
+  color: st => st.color, size: st => st.size, o: st => st.o === undefined ? 1 : st.o, sty: st => st.sty || 'solid',
+  sa: st => styleParam(st, 'a'), sb: st => styleParam(st, 'b'), ta: st => taperOf(st, 'ta'), tb: st => taperOf(st, 'tb'),
+  cap: st => st.cap || 'round', join: st => st.join || 'round', sm: st => smoothOf(st),
+  wa: st => typeof st.wa === 'number' ? st.wa : null, wf: st => st.wf || 1,
+  mo: st => st.mo || '', mi: st => st.mi === undefined ? MI_DEFAULT : st.mi, ms: st => st.ms === undefined ? 1 : st.ms, mf: st => waveLength(st), mp: st => st.mp || 0,
+};
+// Does a field do anything for this stroke?
+const LOOK_FITS = {
+  color: () => true, size: st => !st.fill, o: st => !st.erase, sty: st => !st.fill && !st.erase,
+  sa: st => !!(STYLES[st.sty || 'solid'].a) && !st.fill && !st.erase, sb: st => !!(STYLES[st.sty || 'solid'].b) && !st.fill && !st.erase,
+  ta: st => lookKind(st) === 'outline', tb: st => lookKind(st) === 'outline',
+  cap: st => (lookKind(st) === 'line' && !STYLES[st.sty || 'solid'].round) || !!st.erase, join: st => (lookKind(st) === 'line' && !STYLES[st.sty || 'solid'].round) || !!st.erase,
+  sm: st => !st.fill, wa: () => true, wf: () => true, mo: st => !st.erase,
+  mi: st => !!st.mo && MOTIONS[st.mo].uses.includes('mi') && !(st.mo === 'wave' && (st.sty === 'wavy' || st.sty === 'zigzag')),
+  ms: st => !!st.mo, mp: st => !!st.mo,
+  mf: st => st.mo === 'wave' && st.sty !== 'wavy' && st.sty !== 'zigzag',
+};
+// The value of a field over everything being edited: { v, mixed, on } (on: it applies to at least one of them).
+function lookRead(key, list){
+  const fit = list.filter(LOOK_FITS[key]); if (!fit.length) return { on: false };
+  const vals = fit.map(LOOK_READ[key]), v = vals[0];
+  return { on: true, v, mixed: vals.some(x => x !== v) };
+}
+
+// ----- changing it -----
+function lookSetBrush(patch){
+  const next = lookOf(withLook(brushProbe(), patch));
+  for (const k of LOOK_KEYS) delete LOOK[k];
+  Object.assign(LOOK, next); saveLook(); renderLook();
+}
+// A slider on the move: show the change, record nothing yet. Always worked out from the strokes as they were when
+// the drag began, so nothing builds up.
+function lookInput(patch){
+  if (!lookTargets().length){ lookSetBrush(patch); return; }
+  if (!lookLive) lookLive = { before: S.layers.map(L => L.strokes), sel: new Set(selNow()) };
+  const res = restyleSelection(lookLive.before.map((a, i) => ({ strokes: a, locked: S.layers[i].locked })), lookLive.sel, patch);
+  S.layers.forEach((L, i) => { L.strokes = res.layers[i]; }); SEL.set = res.sel; touch(); draw(); renderLook(true);
+}
+function lookEndLive(){ const live = lookLive; lookLive = null; if (live){ S.layers.forEach((L, i) => { L.strokes = live.before[i]; }); SEL.set = live.sel; touch(); } }
+// A finished change: one undo step for strokes, or the new brush setting.
+function lookChange(patch, note){
+  lookEndLive();
+  if (!lookTargets().length){ lookSetBrush(patch); return true; }
+  const was = budgetBytes(), ok = applySel(restyleSelection(selLayers(), selNow(), patch));
+  if (ok) lookSizeNote(was, note);
+  return ok;
+}
+// Styles that draw a lot of geometry can add real weight. Say so when one does, with the numbers.
+function lookSizeNote(was, what){
+  const now = budgetBytes(), added = now - was;
+  if (added < Math.max(2048, was * 0.15) || Date.now() - lookWarned < 6000) return;   // only when it is a real share of the file
+  lookWarned = Date.now();
+  toast((what || 'That look') + ' adds ' + fmtKB(added) + ': the file is now ' + fmtKB(now) + (now > BUDGET ? ', over 48 KB' : ' of 48 KB') + '. Undo, or pick a lighter style');
+}
+
+// ----- preview drawings -----
+// A small sample stroke painted by the real renderer, so a tile shows exactly what the style does.
+const SAMPLE = [[9, 27], [22, 9], [37, 29], [52, 11], [63, 24]];
+function drawLookPreview(canvas, look, f, opts = {}){
+  const W = canvas.clientWidth || 72, H = canvas.clientHeight || 36, k = Math.min(window.devicePixelRatio || 1, 3);
+  if (canvas.width !== Math.round(W * k) || canvas.height !== Math.round(H * k)){ canvas.width = Math.round(W * k); canvas.height = Math.round(H * k); }
+  const c = canvas.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, canvas.width, canvas.height);
+  c.setTransform(k * W / 72, 0, 0, k * H / 36, 0, 0);
+  const st = withLook({ pts: SAMPLE, size: opts.size || 3, color: opts.color || getComputedStyle(canvas).color || '#161616', closed: false, sharp: false, j: 5 }, { ...look, wa: undefined, wf: undefined, o: look.o });
+  paintStroke(c, st, strokeParts(st, opts.still ? 0 : 0.9, 11, f, 8));
+  c.globalCompositeOperation = 'source-over';
+}
+const stillMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let lookTick = 0, lookTimer = null;
+function lookAnimate(on){
+  clearInterval(lookTimer); lookTimer = null;
+  if (!on || stillMotion.matches) return;
+  lookTimer = setInterval(() => {
+    lookTick++;
+    document.querySelectorAll('#stylePop .tile.live canvas, #styleBtn.live canvas').forEach(cv2 => drawLookPreview(cv2, cv2._look || {}, lookTick % 8));
+  }, 125);
+}
+
+// ----- the panel -----
+const MS_OPTIONS = [[1, 'Once a loop'], [2, 'Twice a loop'], [3, '3 times a loop'], [4, '4 times a loop'], [-1, 'Backwards'], [-2, 'Backwards, twice'], [-3, 'Backwards, 3 times']];
+const lookUnit = (v, unit) => unit === '%' ? v + '%' : unit === '°' ? v + '°' : String(v);
+function setRange(id, r, fmt){
+  const row = $(id + 'Row'), inp = $(id), out = $(id + 'Out');
+  row.hidden = !r.on; if (!r.on) return;
+  if (document.activeElement !== inp || !lookLive) inp.value = r.v;
+  out.value = r.mixed ? 'mixed' : fmt(r.v);
+}
+// quiet: a slider is being dragged, so only the read-outs change.
+function renderLook(quiet){
+  const box = $('look'); if (!box) return;
+  const sel = lookTargets(), list = sel.length ? sel : [brushProbe()], editing = sel.length > 0, R = key => lookRead(key, list);
+  $('lookFor').textContent = editing ? (sel.length === 1 ? '1 selected stroke' : sel.length + ' selected strokes') : 'New strokes';
+  box.dataset.editing = editing ? '1' : '0';
+  const sty = R('sty'), styName = !sty.on ? 'No style' : sty.mixed ? 'Mixed styles' : STYLES[sty.v].name;
+  $('styleName').textContent = styName; $('styleBtn').disabled = !sty.on;
+  const first = list.find(LOOK_FITS.sty) || list[0], pc = $('stylePrev'); pc._look = lookOf(first);
+  if (!quiet) drawLookPreview(pc, pc._look, 0, { still: true });
+  $('lookMore').setAttribute('aria-expanded', String(lookOpen)); $('lookBody').hidden = !lookOpen;
+  if (!lookOpen) return;
+  // colour and width belong to the brush controls above when it is the brush being edited
+  const col = R('color'), size = R('size');
+  $('lkColorRow').hidden = !editing; if (editing && document.activeElement !== $('lkColor')){ $('lkColor').value = col.v.length === 4 ? '#' + col.v[1] + col.v[1] + col.v[2] + col.v[2] + col.v[3] + col.v[3] : col.v; } $('lkColorOut').value = editing && col.mixed ? 'mixed' : '';
+  setRange('lkSize', editing ? size : { on: false }, v => v);
+  setRange('lkO', R('o'), v => Math.round(v * 100) + '%'); if (R('o').on && !(document.activeElement === $('lkO') && lookLive)) $('lkO').value = Math.round(R('o').v * 100);
+  for (const k of ['a', 'b']){
+    const r = R('s' + k), id = 'lkS' + k, p = r.on && !sty.mixed ? STYLES[sty.v][k] : null;
+    $(id + 'Row').hidden = !p; if (!p) continue;
+    const inp = $(id); inp.min = p.min; inp.max = p.max; inp.step = p.step; $(id + 'Label').textContent = p.label;
+    if (!(document.activeElement === inp && lookLive)) inp.value = r.v;
+    $(id + 'Out').value = r.mixed ? 'mixed' : lookUnit(r.v, p.unit);
+  }
+  for (const k of ['ta', 'tb']){ const r = R(k), id = k === 'ta' ? 'lkTa' : 'lkTb'; $(id + 'Row').hidden = !r.on; if (r.on){ if (!(document.activeElement === $(id) && lookLive)) $(id).value = Math.round(r.v * 100); $(id + 'Out').value = r.mixed ? 'mixed' : Math.round(r.v * 100) + '%'; } }
+  setRange('lkSm', R('sm'), v => ['Corners', 'Normal', 'Smooth', 'Smoother', 'Smoothest'][v]);
+  const cap = R('cap'), join = R('join'); $('lkEndsRow').hidden = !cap.on;
+  if (cap.on){ $('lkCap').value = cap.mixed ? '' : cap.v; $('lkJoin').value = join.mixed ? '' : join.v; }
+  // wiggle: a stroke follows its layer unless it has an amount of its own
+  const wa = R('wa'), own = wa.on && (wa.mixed || wa.v !== null), amount = wa.mixed ? null : (wa.v !== null ? wa.v : (editing ? strokeAmp(list[0], layerOfStroke(list[0]), S) : layerAmp(layer(), S)));
+  if (!(document.activeElement === $('lkWa') && lookLive)) $('lkWa').value = amount === null ? 0 : amount;
+  $('lkWaOut').value = wa.mixed ? 'mixed' : own ? String(amount) : amount + ' (layer)'; $('lkWaAuto').disabled = !own;
+  const wf = R('wf'); $('lkWf').value = wf.mixed ? '' : wf.v;
+  const mo = R('mo'); $('lkMoRow').hidden = !mo.on;
+  if (mo.on){
+    const selMo = $('lkMo'); selMo.textContent = '';
+    selMo.append(mk('option', { value: '', text: 'None' }));
+    for (const id of MOTION_IDS) if (list.some(st => motionFits(id, st))) selMo.append(mk('option', { value: id, text: MOTIONS[id].name }));
+    if (mo.mixed) selMo.append(mk('option', { value: '?', text: 'Mixed', disabled: true }));
+    selMo.value = mo.mixed ? '?' : mo.v;
+    $('lkMoHint').textContent = mo.mixed || !mo.v ? '' : MOTIONS[mo.v].hint + (mo.v === 'hue' ? '. Black, white and grey have no hue to turn' : '') + (mo.v === 'draw' ? '. Set Play to Once to finish on the whole drawing' : '');
+  }
+  setRange('lkMi', R('mi'), v => Math.round(v * 100) + '%'); if (R('mi').on && !(document.activeElement === $('lkMi') && lookLive)) $('lkMi').value = Math.round(R('mi').v * 100);
+  const ms = R('ms'); $('lkMsRow').hidden = !ms.on;
+  if (ms.on){
+    // A speed that is a whole multiple of the frame count lands on the same point every frame: nothing would move.
+    for (const o of $('lkMs').options) if (o.value) o.disabled = +o.value % S.frames === 0 && +o.value !== ms.v;
+    $('lkMs').value = ms.mixed ? '' : ms.v;
+  }
+  setRange('lkMf', R('mf'), v => v + ' px');
+  setRange('lkMp', R('mp'), v => Math.round(v * 100) + '%'); if (R('mp').on && !(document.activeElement === $('lkMp') && lookLive)) $('lkMp').value = Math.round(R('mp').v * 100);
+  $('lkPaste').disabled = !lookClip; $('lkReset').disabled = editing ? !sel.some(hasLook) : !Object.keys(LOOK).length;
+  $('lkLinked').hidden = !(editing && S.anim && sel.some(st => st.k));
+  if (!quiet) lookCost(sel);
+}
+// What the selected strokes' looks add to the export, worked out a moment after the selection settles.
+let lookCostT = null;
+function lookCost(sel){
+  const el = $('lkCost'); clearTimeout(lookCostT); el.textContent = '';
+  if (!sel.length || !sel.some(st => st.sty || st.mo)) return;
+  lookCostT = setTimeout(() => {
+    const now = selNow(); if (!now.size) return;
+    const plain = restyleSelection(selLayers(), now, { sty: undefined, mo: undefined }), doc = { ...S, layers: S.layers.map((L, i) => ({ ...L, strokes: plain.layers[i] })) };
+    const added = budgetBytes() - sizeOfDoc(doc);
+    el.textContent = added > 0 ? 'Style and motion on ' + (now.size === 1 ? 'this stroke' : 'these strokes') + ' add ' + (added >= 1024 ? fmtKB(added) : added + ' bytes') + ' to the file.' : 'Style and motion here add nothing to the file size.';
+  }, 350);
+}
+$('lookMore').addEventListener('click', () => { lookOpen = !lookOpen; try { localStorage.setItem('chainpainter:lookOpen', lookOpen ? '1' : '0'); } catch { /* private mode */ } renderLook(); fitCanvas(); });
+// Each slider: live while it moves, one undo step when it is let go.
+function bindLook(id, key, read, name){
+  $(id).addEventListener('input', e => lookInput({ [key]: read(e.target.value) }));
+  $(id).addEventListener('change', e => lookChange({ [key]: read(e.target.value) }, name));
+}
+bindLook('lkSize', 'size', Number); bindLook('lkO', 'o', v => v >= 100 ? undefined : v / 100);
+bindLook('lkSa', 'sa', Number, 'That setting'); bindLook('lkSb', 'sb', Number, 'That setting');
+bindLook('lkTa', 'ta', v => v / 100); bindLook('lkTb', 'tb', v => v / 100);
+bindLook('lkSm', 'sm', Number); bindLook('lkWa', 'wa', Number);
+bindLook('lkMi', 'mi', v => v / 100); bindLook('lkMf', 'mf', Number, 'That wave'); bindLook('lkMp', 'mp', v => v / 100);
+['input', 'change'].forEach(ev => $('lkColor').addEventListener(ev, e => (ev === 'input' ? lookInput : lookChange)({ color: e.target.value })));
+$('lkCap').addEventListener('change', e => lookChange({ cap: e.target.value === 'round' ? undefined : e.target.value }));
+$('lkJoin').addEventListener('change', e => lookChange({ join: e.target.value === 'round' ? undefined : e.target.value }));
+$('lkWf').addEventListener('change', e => lookChange({ wf: +e.target.value > 1 ? +e.target.value : undefined }));
+$('lkWaAuto').addEventListener('click', () => lookChange({ wa: undefined }));
+$('lkMo').addEventListener('change', e => { const id = e.target.value; lookChange({ mo: id || undefined, mi: undefined, ms: undefined, mf: undefined, mp: undefined }, id ? MOTIONS[id].name : ''); });
+$('lkMs').addEventListener('change', e => lookChange({ ms: +e.target.value === 1 ? undefined : +e.target.value }));
+for (const [v, label] of MS_OPTIONS) $('lkMs').append(mk('option', { value: v, text: label }));
+$('lkReset').addEventListener('click', () => { if (lookChange(resetPatch())) toast(lookTargets().length ? 'Look reset. Colour and width kept' : 'Brush back to a plain line'); });
+$('lkCopy').addEventListener('click', () => {
+  const sel = lookTargets(); lookClip = lookPatch(sel.length ? sel[0] : brushProbe()); renderLook();
+  toast(sel.length > 1 ? 'Look of the first selected stroke copied' : 'Look copied');
+});
+$('lkPaste').addEventListener('click', () => {
+  if (!lookClip) return;
+  if (lookTargets().length){ if (lookChange(lookClip, 'That look')) toast('Look pasted'); return; }
+  setColor(lookClip.color); S.size = Math.max(1, Math.min(40, Math.round(lookClip.size))); $('size').value = S.size; $('sizeOut').value = S.size;
+  lookSetBrush(lookClip); toast('Brush now paints with that look');
+});
+// The same element on every frame takes the look of the selected one. Only ever on request.
+$('lkLinked').addEventListener('click', () => {
+  lookEndLive();
+  let layers = selLayers(), n = 0; const sel = selNow();
+  for (const st of sel){ if (!st.k) continue; const res = restyleSelection(layers, new Set([st]), lookPatch(st), { linked: true }); res.layers.forEach((a, i) => { if (a !== layers[i].strokes){ n++; layers[i] = { ...layers[i], strokes: a }; } }); }
+  if (!n){ toast('The other frames already look like this'); return; }
+  if (applySel({ layers: layers.map(L => L.strokes), sel: new Set(sel) })) toast('Applied to the same element on every frame');
+});
+
+// ----- the style library -----
+const stylePop = $('stylePop');
+function styleTile(look, name, opts = {}){
+  const cur = lookRead('sty', lookTargets().length ? lookTargets() : [brushProbe()]);
+  const on = opts.id && cur.on && !cur.mixed && cur.v === opts.id;
+  const tile = mk('div', { class: 'tile' + (on ? ' live on' : '') + (opts.id && lookStore.fav.includes(opts.id) ? ' faved' : '') });
+  const cvs = mk('canvas', { 'aria-hidden': 'true' }); cvs._look = look;
+  const pick = mk('button', { class: 'pick', role: 'radio', 'aria-checked': String(!!on), title: opts.hint || name, onclick: () => opts.pick() }, cvs, mk('span', { text: name }));
+  const live = v => () => { tile.classList.toggle('live', v || tile.classList.contains('on')); if (!tile.classList.contains('live')) drawLookPreview(cvs, look, 0, { still: true }); };
+  pick.addEventListener('pointerenter', live(true)); pick.addEventListener('pointerleave', live(false)); pick.addEventListener('focus', live(true)); pick.addEventListener('blur', live(false));
+  tile.append(pick);
+  // Touch: holding a tile does what its small corner button does (favourite a style, delete a preset).
+  let held = 0, did = false;
+  pick.addEventListener('pointerdown', e => { did = false; if (e.pointerType === 'mouse') return; held = setTimeout(() => { did = true; if (opts.id) toggleFav(opts.id); else if (opts.remove) opts.remove(); }, 520); });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) pick.addEventListener(ev, () => clearTimeout(held));
+  pick.addEventListener('click', e => { if (did){ e.stopImmediatePropagation(); e.preventDefault(); did = false; } }, true);
+  pick.addEventListener('contextmenu', e => e.preventDefault());
+  if (opts.id) tile.append(mk('button', { class: 'fav', 'aria-pressed': String(lookStore.fav.includes(opts.id)), title: lookStore.fav.includes(opts.id) ? 'Remove from favourites' : 'Add to favourites', 'aria-label': (lookStore.fav.includes(opts.id) ? 'Remove ' : 'Add ') + name + (lookStore.fav.includes(opts.id) ? ' from favourites' : ' to favourites'),
+    onclick: () => toggleFav(opts.id), text: '★' }));
+  if (opts.remove) tile.append(mk('button', { class: 'fav del', title: 'Delete this preset', 'aria-label': 'Delete preset ' + name, onclick: opts.remove, text: '×' }));
+  return tile;
+}
+function toggleFav(id){
+  const had = lookStore.fav.includes(id); lookStore.fav = had ? lookStore.fav.filter(x => x !== id) : [...lookStore.fav, id];
+  saveLookStore(); renderStylePop(); toast(STYLES[id].name + (had ? ' removed from favourites' : ' added to favourites'));
+}
+function renderStylePop(){
+  const body = $('styleBody'), keep = document.activeElement && body.contains(document.activeElement) ? document.activeElement.closest('.tile') : null, at = keep ? [...body.querySelectorAll('.tile')].indexOf(keep) : -1;
+  body.textContent = '';
+  // previews carry the motion in use, so a tile shows the combination you would get
+  const cur = lookTargets().length ? lookTargets().find(LOOK_FITS.sty) || brushProbe() : brushProbe(), motion = { mo: cur.mo, mi: cur.mi, ms: cur.ms, mf: cur.mf, mp: cur.mp };
+  const pickStyle = id => () => { lookChange({ sty: id === 'solid' ? undefined : id }, STYLES[id].name); renderStylePop(); };
+  const group = (title, ids) => { if (!ids.length) return; const g = mk('div', { class: 'tiles', role: 'radiogroup', 'aria-label': title }); for (const id of ids) g.append(styleTile({ sty: id === 'solid' ? undefined : id, ...motion }, STYLES[id].name, { id, hint: STYLES[id].hint, pick: pickStyle(id) })); body.append(mk('h3', { class: 'look-h', text: title }), g); };
+  group('Favourites', lookStore.fav);
+  group('Basic', STYLE_IDS.filter(id => STYLES[id].group === 'basic'));
+  group('Experimental', STYLE_IDS.filter(id => STYLES[id].group === 'exp'));
+  if (lookStore.presets.length){
+    const g = mk('div', { class: 'tiles' });
+    lookStore.presets.forEach((p, i) => g.append(styleTile(p.look, p.name, { hint: 'Your preset: ' + p.name,
+      pick: () => { lookChange({ ...resetPatch(), ...p.look }, p.name); renderStylePop(); toast((lookTargets().length ? 'Applied ' : 'Brush set to ') + p.name); },
+      remove: async () => { if (!(await ask('Delete the preset "' + p.name + '"?'))) return; lookStore.presets.splice(lookStore.presets.indexOf(p), 1); saveLookStore(); renderStylePop(); } })));
+    body.append(mk('h3', { class: 'look-h', text: 'Your presets' }), g);
+  }
+  body.querySelectorAll('.tile canvas').forEach(c => drawLookPreview(c, c._look, 0, { still: true }));
+  if (at >= 0){ const t = body.querySelectorAll('.tile .pick')[at]; if (t) t.focus({ preventScroll: true }); }
+}
+const stylePopCtl = floatPop(stylePop, $('styleBtn'), { onOpen: () => { renderStylePop(); lookAnimate(true); const cur = stylePop.querySelector('.tile.on .pick') || stylePop.querySelector('.pick'); if (cur) cur.focus({ preventScroll: true }); }, onClose: () => lookAnimate(false) });
+$('styleSave').addEventListener('click', async () => {
+  const sel = lookTargets(), look = lookOf(sel.length ? sel[0] : brushProbe());
+  if (!Object.keys(look).length){ toast('This is the plain line. Change something first, then save it'); return; }
+  const name = await askText('Name this preset', STYLES[look.sty || 'solid'].name + (look.mo ? ' + ' + MOTIONS[look.mo].name : ''));
+  if (!name || !name.trim()) return;
+  if (lookStore.presets.length >= 24){ toast('24 presets is the limit. Delete one first'); return; }
+  lookStore.presets.push({ name: name.trim().slice(0, 24), look }); saveLookStore(); renderStylePop(); toast('Preset saved');
+});
+$('styleReset').addEventListener('click', () => { lookChange(resetPatch()); renderStylePop(); toast(lookTargets().length ? 'Look reset. Colour and width kept' : 'Brush back to a plain line'); });
+// Arrow keys move between tiles.
+stylePop.addEventListener('keydown', e => {
+  if (!/^Arrow(Left|Right|Up|Down)$/.test(e.key)) return;
+  const picks = [...stylePop.querySelectorAll('.pick')], i = picks.indexOf(document.activeElement); if (i < 0) return;
+  e.preventDefault(); e.stopPropagation();
+  const d = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' ? -4 : 4; (picks[Math.max(0, Math.min(picks.length - 1, i + d))] || picks[i]).focus();
+});
+$('styleBtn').addEventListener('pointerenter', () => { $('styleBtn').classList.add('live'); if (!lookTimer) lookAnimate(true); });
+$('styleBtn').addEventListener('pointerleave', () => { $('styleBtn').classList.remove('live'); if (stylePop.hidden) lookAnimate(false); drawLookPreview($('stylePrev'), $('stylePrev')._look || {}, 0, { still: true }); });
 // ---------- swatch setups: named sets of the colours added with +, kept in this browser ----------
 const LS_SETUPS = 'chainpainter:swatch-setups';
 function loadSetups(){
@@ -3432,8 +3973,11 @@ function setColor(c){
   S.color = c; $('custom').value = c;
   pal.querySelectorAll('.swatch').forEach(s => s.setAttribute('aria-pressed', s.dataset.color === c ? 'true' : 'false'));
 }
+// A colour chosen by hand: the brush takes it, and so do the strokes selected with the Select tool.
+function pickColor(c){ setColor(c); if (lookTargets().length) lookChange({ color: c }); }
 // Safari's colour picker fires only "change" (Chrome fires "input" live), so listen to both.
-['input', 'change'].forEach(ev => $('custom').addEventListener(ev, e => setColor(e.target.value)));
+$('custom').addEventListener('input', e => { setColor(e.target.value); if (lookTargets().length) lookInput({ color: e.target.value }); });
+$('custom').addEventListener('change', e => pickColor(e.target.value));
 function setPastels(on, quiet){
   document.body.classList.toggle('pastels', on);
   try { localStorage.setItem('chainpainter:pastels', on ? '1' : '0'); } catch {}
@@ -3463,61 +4007,346 @@ $('amp').addEventListener('change', () => { renderLayers(); invalidate(); draw()
 $('wigScope').addEventListener('click', () => { wigScope = wigScope === 'all' ? 'layer' : 'all'; syncAmpSlider(); });
 bindRange('fps', 'fps', 'fpsOut');
 $('fps').addEventListener('change', () => invalidate());
-bindRange('frames', 'frames', 'framesOut', () => { S.cur = Math.min(S.cur, S.frames - 1); renderFrames(); touch(); draw(); });
+bindRange('frames', 'frames', 'framesOut', () => { setFrameCount(S.frames); renderFrames(); touch(); draw(); });
 $('frames').addEventListener('change', () => { invalidate(); draw(); });
 // Safari's colour picker fires only "change"; Chrome fires "input" while the picker is open and "change" when it closes.
 $('bg').addEventListener('input', e => { S.bg = e.target.value; touch(); draw(); });
 $('bg').addEventListener('change', e => { S.bg = e.target.value; invalidate(); draw(); });
-$('play').addEventListener('click', e => {
-  S.playing = !S.playing; wake(); e.target.textContent = S.playing ? 'Pause' : 'Play';
-  e.target.setAttribute('aria-pressed', String(S.playing));
-  if (!S.playing && S.anim) frame = S.cur;
-  $('fplay').textContent = e.target.textContent; $('fplay').setAttribute('aria-pressed', String(S.playing));
+function setPlaying(on){
+  if (on === S.playing) return;
+  S.playing = on; const b = $('play'); b.textContent = on ? 'Pause' : 'Play'; b.setAttribute('aria-pressed', String(on));
+  if (on){
+    // Start from the frame in hand; a piece that plays once starts over when it had reached its end.
+    if (S.anim) seekFrame(playRange && (S.cur < playRange[0] || S.cur > playRange[1]) ? playRange[0] : S.cur);
+    if (S.loop === 'once' && frame >= seqTicks(playOrder()) - 1) frame = 0;
+  } else if (S.anim) seekFrame(S.cur);   // back to the frame being edited
+  wake(); $('fplay').textContent = b.textContent; $('fplay').setAttribute('aria-pressed', String(on));
   renderFrames(); draw();
-});
+}
+function stopAtEnd(){ setPlaying(false); }
+$('play').addEventListener('click', () => setPlaying(!S.playing));
 $('fplay').addEventListener('click', () => $('play').click());
-// ---------- frame-by-frame mode ----------
+// ---------- timeline (frame-by-frame mode) ----------
+// The strip of frames under the canvas: a thumbnail per frame, the playhead above them, and everything that edits
+// the list of frames (add, duplicate, delete, copy, paste, reorder, hold longer). Edits go through reframe() in
+// lib/timeline.js and are one undo step each. Thumbnails and the playhead are editor chrome: no export reads them.
+const TL = { sel: new Set([0]), anchor: 0, multi: false, clip: null, folded: false, drag: null, thumbs: [], thumbT: 0 };
+try { TL.folded = localStorage.getItem('chainpainter:tlFold') === '1'; } catch { /* default */ }
+const LOOP_NAMES = { loop: 'Loop', pingpong: 'Ping-pong', reverse: 'Reverse', once: 'Play once' };
+for (const id of ['tlLoop', 'loopMode']) for (const m of ['loop', ...LOOP_MODES.filter(x => x !== 'loop')]) $(id).append(mk('option', { value: m, text: LOOP_NAMES[m] }));
 const frameHasInk = f => S.layers.some(L => L.strokes.some(st => st.f === f));
-function renderFrames(){
-  const box = $('frlist'); box.innerHTML = '';
+const tlSel = () => { const out = [...TL.sel].filter(f => f >= 0 && f < S.frames).sort((a, b) => a - b); return out.length ? out : [S.cur]; };
+const tlFocused = () => !!(document.activeElement && $('tlBody').contains(document.activeElement));
+const fmtSecs = t => (t >= 10 ? t.toFixed(1) : t.toFixed(2)).replace(/\.?0+$/, '') + ' s';
+const frameRange = fs => fs.length === 1 ? 'frame ' + (fs[0] + 1) : (fs[fs.length - 1] - fs[0] === fs.length - 1 ? 'frames ' + (fs[0] + 1) + ' to ' + (fs[fs.length - 1] + 1) : fs.length + ' frames');
+
+// ----- thumbnails -----
+// A frame's thumbnail is repainted only when something it shows has changed: the strokes on it (compared by
+// identity, as strokes are never edited in place) or a setting that shapes them. One frame per turn of the event
+// loop, so a big drawing never stalls the editor.
+function thumbSig(f){
+  const refs = []; let cfg = [S.w, S.h, S.bg, S.seed, S.frames, S.amp].join('|');
+  S.layers.forEach((L, li) => { if (!L.visible) return; cfg += '|' + li + ':' + layerAmp(L, S) + ':' + layerAlpha(L) + ':' + (L.glitch ? 1 : 0); for (const st of L.strokes) if (inFrame(st, f)) refs.push(st); });
+  return { cfg, refs };
+}
+function paintThumbs(){
+  TL.thumbT = 0; if (!S.anim || TL.folded || viewing) return;
+  const box = $('frlist');
   for (let f = 0; f < S.frames; f++){
-    const b = document.createElement('button'); b.className = 'fr'; b.textContent = f + 1;
-    b.setAttribute('aria-pressed', String(f === S.cur)); b.title = 'Frame ' + (f + 1);
-    if (frameHasInk(f)){ const d = document.createElement('span'); d.className = 'dot'; b.appendChild(d); }
-    b.addEventListener('click', () => selectFrame(f));
-    box.appendChild(b);
+    const cvs = box.children[f] && box.children[f].querySelector('canvas'); if (!cvs) continue;
+    const sig = thumbSig(f), old = TL.thumbs[f];
+    if (old && old.cvs === cvs && old.cfg === sig.cfg && old.refs.length === sig.refs.length && old.refs.every((st, i) => st === sig.refs[i])) continue;
+    const H = 40 * Math.min(window.devicePixelRatio || 1, 2), k = H / S.h, img = renderFrameTo(f, k);
+    cvs.width = img.width; cvs.height = img.height; cvs.getContext('2d').putImageData(img, 0, 0);
+    TL.thumbs[f] = { cvs, cfg: sig.cfg, refs: sig.refs };
+    TL.thumbT = setTimeout(paintThumbs, 0); return;
   }
-  $('frDel').disabled = S.frames <= 2; $('frAdd').disabled = S.frames >= 12; $('frDup').disabled = S.frames >= 12;
+}
+function queueThumbs(){ if (!TL.thumbT && S.anim) TL.thumbT = setTimeout(paintThumbs, 120); }
+
+// ----- the strip -----
+function renderFrames(){
+  const box = $('frlist'), sel = new Set(tlSel()); sel.add(S.cur); TL.sel = sel;
+  if (!sel.has(TL.anchor)) TL.anchor = S.cur;
+  while (box.children.length > S.frames) box.lastChild.remove();
+  while (box.children.length < S.frames) box.append(mk('button', { class: 'fr', role: 'option' }, mk('canvas', { 'aria-hidden': 'true' }), mk('span', { class: 'n' }), mk('span', { class: 'hold' }), mk('span', { class: 'dot' })));
+  const wide = Math.max(28, Math.min(72, Math.round(40 * S.w / S.h))), now = S.playing ? dispFrame() : S.cur;
+  for (let f = 0; f < S.frames; f++){
+    const b = box.children[f], h = holdOf(S, f), on = sel.has(f);
+    b.dataset.f = f; b.tabIndex = f === S.cur ? 0 : -1;
+    b.setAttribute('aria-selected', String(on)); b.setAttribute('aria-pressed', String(f === S.cur)); b.classList.toggle('now', f === now);
+    b.setAttribute('aria-label', 'Frame ' + (f + 1) + (h > 1 ? ', held for ' + h + ' frame times' : '') + (frameHasInk(f) ? '' : ', empty'));
+    b.title = 'Frame ' + (f + 1) + (h > 1 ? ' · held ×' + h : '');
+    b.children[0].style.width = wide + 'px'; b.children[1].textContent = f + 1;
+    b.children[2].textContent = h > 1 ? '×' + h : ''; b.children[3].hidden = !frameHasInk(f);
+  }
+  const n = sel.size;
+  $('frDel').disabled = S.frames - n < 2; $('frAdd').disabled = S.frames >= 12; $('frDup').disabled = S.frames + n > 12;
   $('fplay').textContent = S.playing ? 'Pause' : 'Play'; $('fplay').setAttribute('aria-pressed', String(S.playing));
-  $('allFrames').setAttribute('aria-pressed', String(allFrames)); $('onion').setAttribute('aria-pressed', String(onionOn));
+  $('allFrames').setAttribute('aria-pressed', String(allFrames)); $('onion').setAttribute('aria-pressed', String(ONION.on));
+  $('tlLoop').value = $('loopMode').value = S.loop || 'loop';
+  $('tlFold').setAttribute('aria-expanded', String(!TL.folded)); $('tlFold').textContent = TL.folded ? '▸' : '▾'; $('tlBody').hidden = TL.folded;
+  // the track above the strip: one block per frame, as wide as the time it stays up
+  const track = $('tlTrack');   // its first child is the playhead; the blocks follow
+  while (track.children.length - 1 > S.frames) track.lastChild.remove();
+  while (track.children.length - 1 < S.frames) track.append(mk('b'));
+  for (let f = 0; f < S.frames; f++){ const seg = track.children[f + 1]; seg.style.flexGrow = holdOf(S, f); seg.classList.toggle('in', !!playRange && f >= playRange[0] && f <= playRange[1]); seg.classList.toggle('sel', sel.has(f) && n > 1); }
+  track.setAttribute('aria-valuemax', S.frames);
+  tlTick(true); queueThumbs();
 }
-function selectFrame(f){
-  S.cur = Math.max(0, Math.min(S.frames - 1, f));
-  if (S.playing) $('play').click(); // selecting a frame pauses on it
-  frame = S.cur; renderFrames(); draw(); autosave();
+// Follows the playhead: called on every tick while playing, and after anything else that moves it.
+let tlShown = -1;
+function tlTick(force){
+  if (!S.anim) return;
+  const f = dispFrame(); if (!force && f === tlShown) return; tlShown = f;
+  let before = 0, total = 0; for (let i = 0; i < S.frames; i++){ const h = holdOf(S, i); if (i < f) before += h; total += h; }
+  $('tlHead').style.left = ((before + holdOf(S, f) / 2) / total * 100) + '%';
+  const track = $('tlTrack'); track.setAttribute('aria-valuenow', f + 1); track.setAttribute('aria-valuetext', 'Frame ' + (f + 1) + ' of ' + S.frames);
+  const box = $('frlist'); for (const b of box.children) b.classList.toggle('now', +b.dataset.f === f);
+  $('tlInfo').textContent = 'Frame ' + (f + 1) + ' of ' + S.frames + ' · ' + fmtSecs(seqTicks(playSeq(S)) / S.fps) + (playRange ? ' · playing ' + (playRange[0] + 1) + ' to ' + (playRange[1] + 1) : '');
+  const b = box.children[f]; if (b && !TL.drag){ const l = b.offsetLeft - box.offsetLeft, r = l + b.offsetWidth; if (l < box.scrollLeft) box.scrollLeft = l - 4; else if (r > box.scrollLeft + box.clientWidth) box.scrollLeft = r - box.clientWidth + 4; }
 }
-function setFrameCount(n){ S.frames = n; $('frames').value = n; $('framesOut').value = n; S.cur = Math.min(S.cur, n - 1); }
-function shiftFrames(from, by){ S.layers.forEach(L => { L.strokes = L.strokes.map(st => (st.f !== undefined && st.f >= from) ? { ...st, f: st.f + by } : st); }); }
-function addFrame(dup){
-  if (S.frames >= 12){ toast('12 frames is the most this export format handles well'); return; }
-  const src = S.cur, dst = S.cur + 1;
-  shiftFrames(dst, 1);
-  // A duplicated stroke and its source share a link id, so the Select tool can change "the same element" on every frame at once.
-  if (dup){ let k = maxId(S.layers, 'k'); S.layers.forEach(L => { const out = []; for (const st of L.strokes){ if (st.f !== src){ out.push(st); continue; } const a = st.k ? st : { ...st, k: ++k }; out.push(a, { ...a, f: dst }); } L.strokes = out; }); }
-  setFrameCount(S.frames + 1); S.cur = dst; frame = S.cur; renderFrames(); invalidate(); draw();
-  toast(dup ? 'Frame duplicated' : 'Frame added');
+// Picks the frame to edit. mode: 'one' (the default), 'range' (Shift: everything from the anchor) or 'toggle'
+// (Ctrl/⌘, or the touch "Select several" mode).
+function selectFrame(f, mode){
+  f = Math.max(0, Math.min(S.frames - 1, f));
+  if (S.playing) setPlaying(false);   // choosing a frame pauses on it
+  if (mode === 'range'){ const a = Math.min(TL.anchor, f), z = Math.max(TL.anchor, f); TL.sel = new Set(); for (let i = a; i <= z; i++) TL.sel.add(i); }
+  else if (mode === 'toggle'){
+    if (TL.sel.has(f) && TL.sel.size > 1){ TL.sel.delete(f); if (f === S.cur) f = tlSel()[0]; } else TL.sel.add(f);
+    TL.anchor = f;
+  } else { TL.sel = new Set([f]); TL.anchor = f; if (playRange && (f < playRange[0] || f > playRange[1])) playRange = null; }
+  const moved = f !== S.cur; S.cur = f; seekFrame(f);
+  renderFrames(); if (moved) renderSel(); draw(); autosave();
 }
-async function deleteFrame(){
-  if (S.frames <= 2){ toast('Keep at least 2 frames'); return; }
-  const f = S.cur, n = S.layers.reduce((k, L) => k + L.strokes.filter(st => st.f === f).length, 0);
-  if (n && !(await ask('Delete frame ' + (f + 1) + ' and its ' + n + ' stroke' + (n === 1 ? '' : 's') + '?'))) return;
-  S.layers.forEach(L => { L.strokes = L.strokes.filter(st => st.f !== f); });
-  shiftFrames(f + 1, -1); setFrameCount(S.frames - 1); S.cur = Math.min(f, S.frames - 1); frame = S.cur; renderFrames(); invalidate(); draw();
+function setFrameCount(n){
+  S.frames = n; $('frames').value = n; $('framesOut').value = n; S.cur = Math.min(S.cur, n - 1);
+  if (S.hold){ const h = Array.from({ length: n }, (_, i) => S.hold[i] || 1); S.hold = h.some(x => x > 1) ? h : undefined; }
+  if (playRange && playRange[1] >= n) playRange = null;
 }
+
+// ----- editing the list of frames -----
+// res: { layers, hold, frames } from reframe(). Refuses a change that would take the export over the limit.
+function commitFrames(res, cur, sel, merge){
+  const before = { layers: S.layers.map(L => L.strokes), hold: S.hold, frames: S.frames, cur: S.cur }, was = budgetBytes();
+  S.layers.forEach((L, i) => { L.strokes = res.layers[i]; }); S.frames = res.frames; S.hold = res.hold; touch();
+  if (budgetBytes() > Math.max(LIMIT(), was)){
+    S.layers.forEach((L, i) => { L.strokes = before.layers[i]; }); S.frames = before.frames; S.hold = before.hold; touch();
+    flashCanvas(); toast('That would go over 96 KB. ' + FULL_HINT); return false;
+  }
+  playRange = null; setFrameCount(res.frames); S.cur = Math.max(0, Math.min(res.frames - 1, cur)); seekFrame(S.cur);
+  TL.sel = new Set(sel || [S.cur]); TL.anchor = S.cur; TL.thumbs = [];
+  renderFrames(); invalidate(merge); renderSel(); draw(); return true;
+}
+const allOrder = () => Array.from({ length: S.frames }, (_, i) => i);
+const tooMany = n => { if (S.frames + n <= 12) return false; toast('12 frames is the most this export format handles well'); return true; };
+// A new empty frame at position at.
+function insertFrame(at){
+  if (tooMany(1)) return false;
+  const order = allOrder(); order.splice(at, 0, null);
+  if (!commitFrames(reframe(S.layers, S.hold, order), at)) return false;
+  toast('Frame added'); return true;
+}
+function addFrame(dup){ return dup ? duplicateFrames() : insertFrame(S.cur + 1); }
+// Copies of the selected frames, placed right after them. The copies stay linked to their originals, so the
+// Select tool can change the same element on every frame at once.
+function duplicateFrames(){
+  const fs = tlSel(); if (tooMany(fs.length)) return false;
+  const order = allOrder(), at = fs[fs.length - 1] + 1; order.splice(at, 0, ...fs);
+  if (!commitFrames(reframe(S.layers, S.hold, order), at + fs.indexOf(S.cur), fs.map((_, i) => at + i))) return false;
+  toast(fs.length === 1 ? 'Frame duplicated' : fs.length + ' frames duplicated'); return true;
+}
+async function deleteFrames(){
+  const fs = tlSel();
+  if (S.frames - fs.length < 2){ toast('Keep at least 2 frames'); return false; }
+  const gone = new Set(fs), n = S.layers.reduce((k, L) => k + L.strokes.filter(st => gone.has(st.f)).length, 0);
+  if (n && !(await ask('Delete ' + frameRange(fs) + ' and ' + (fs.length === 1 ? 'its ' : 'their ') + n + ' stroke' + (n === 1 ? '' : 's') + '?'))) return false;
+  const order = allOrder().filter(f => !gone.has(f));
+  return commitFrames(reframe(S.layers, S.hold, order), Math.min(fs[0], order.length - 1));
+}
+function deleteFrame(){ return deleteFrames(); }
+// Moves frames to sit before position at (counted in the list as it is now).
+function moveFrames(fs, at){
+  const set = new Set(fs), rest = allOrder().filter(f => !set.has(f)), k = allOrder().slice(0, at).filter(f => !set.has(f)).length;
+  const order = [...rest.slice(0, k), ...fs, ...rest.slice(k)];
+  if (order.every((f, i) => f === i)) return false;
+  return commitFrames(reframe(S.layers, S.hold, order), k + Math.max(0, fs.indexOf(S.cur)), fs.map((_, i) => k + i));
+}
+function nudgeFrames(dir){
+  const fs = tlSel();
+  if (dir < 0 ? fs[0] === 0 : fs[fs.length - 1] === S.frames - 1) return false;
+  return moveFrames(fs, dir < 0 ? fs[0] - 1 : fs[fs.length - 1] + 2);
+}
+function copyFrameSel(){ const fs = tlSel(); TL.clip = copyFrames(S.layers, S.hold, fs); toast((fs.length === 1 ? 'Frame' : fs.length + ' frames') + ' copied'); }
+// Pastes the copied frames after the current one, as new frames.
+function pasteFrames(){
+  const clip = TL.clip; if (!clip || !clip.length){ toast('Copy a frame first'); return false; }
+  if (tooMany(clip.length)) return false;
+  const at = S.cur + 1, order = allOrder(); order.splice(at, 0, ...clip.map(() => null));
+  const res = reframe(S.layers, S.hold, order), layers = res.layers.map(a => a), top = S.layers.length - 1;
+  clip.forEach((fr, i) => { for (const [li, st] of fr.items){ const to = Math.min(li, top); if (layers[to] === res.layers[to]) layers[to] = layers[to].slice(); layers[to].push({ ...st, f: at + i }); } });
+  // fills sit beneath a layer's lines, so a pasted fill goes back under them
+  layers.forEach((a, i) => { if (a !== res.layers[i]) layers[i] = [...a.filter(st => st.fill), ...a.filter(st => !st.fill)]; });
+  const hold = order.map((old, i) => old == null ? clip[i - at].hold : holdOf(S, old));
+  if (!commitFrames({ layers, hold: hold.some(h => h > 1) ? hold : undefined, frames: order.length }, at, clip.map((_, i) => at + i))) return false;
+  toast((clip.length === 1 ? 'Frame' : clip.length + ' frames') + ' pasted'); return true;
+}
+// How long the selected frames stay up, in frame times. The drawing is stored once however long it is held.
+function setHold(delta){
+  const fs = tlSel(), hold = Array.from({ length: S.frames }, (_, i) => holdOf(S, i)); let changed = false;
+  for (const f of fs){ const v = Math.max(1, Math.min(MAX_HOLD, hold[f] + delta)); if (v !== hold[f]){ hold[f] = v; changed = true; } }
+  if (!changed){ toast(delta > 0 ? 'A frame can be held for ' + MAX_HOLD + ' frame times at most' : 'One frame time is the shortest'); return; }
+  S.hold = hold.some(h => h > 1) ? hold : undefined; seekFrame(S.cur); renderFrames(); invalidate('hold'); draw();
+}
+function setLoopMode(m){
+  if (!LOOP_MODES.includes(m) || m === (S.loop || 'loop')) return;
+  S.loop = m; if (S.playing) frame = 0; else seekFrame(S.cur);
+  renderFrames(); invalidate(); draw();
+  toast(m === 'once' ? 'Plays once and rests on the last frame, in exports too' : LOOP_NAMES[m] + ' playback, in exports too');
+}
+for (const id of ['tlLoop', 'loopMode']) $(id).addEventListener('change', e => setLoopMode(e.target.value));
+function playSelection(){
+  const fs = tlSel();
+  if (fs.length < 2){ playRange = null; renderFrames(); toast('Playing every frame'); return; }
+  setPlaying(false); playRange = [fs[0], fs[fs.length - 1]]; setPlaying(true); renderFrames();
+  toast('Playing frames ' + (playRange[0] + 1) + ' to ' + (playRange[1] + 1) + '. A preview only: exports play every frame');
+}
+
+// ----- the frame menu (right-click, long press, or the ⋯ button) -----
+const frMenu = $('frMenu');
+const frMenuCtl = floatPop(frMenu, $('frMore'), { onOpen: () => { renderFrMenu(); const first = frMenu.querySelector('button:not(:disabled)'); if (first) first.focus({ preventScroll: true }); } });
+function renderFrMenu(){
+  const fs = tlSel(), n = fs.length, many = n > 1, what = many ? n + ' frames' : 'frame', hs = fs.map(f => holdOf(S, f)), h = hs.every(x => x === hs[0]) ? '×' + hs[0] : 'mixed';
+  frMenu.textContent = '';
+  const item = (text, fn, opts = {}) => mk('button', { class: 'small', role: opts.role || 'menuitem', disabled: !!opts.off, 'aria-checked': opts.checked == null ? null : String(opts.checked), title: opts.title || null, text,
+    onclick: async e => {
+      if (!opts.stay){ frMenuCtl.close(true); await fn(); return; }
+      const at = [...frMenu.querySelectorAll('button')].indexOf(e.currentTarget);   // a stepper keeps the menu open, and the focus where it was
+      await fn(); if (frMenu.hidden) return;
+      renderFrMenu(); const again = frMenu.querySelectorAll('button')[at]; (again && !again.disabled ? again : frMenu.querySelector('button:not(:disabled)')).focus({ preventScroll: true });
+    } });
+  const holdRow = mk('div', { class: 'row hold-row', role: 'group', 'aria-label': 'Hold' },
+    mk('span', { class: 'lbl', text: 'Hold', title: 'How long ' + (many ? 'these frames stay' : 'this frame stays') + ' up, in frame times. Nothing is drawn twice' }),
+    item('−', () => setHold(-1), { stay: true, off: hs.every(x => x <= 1), title: 'Shorter' }), mk('output', { text: h, 'aria-live': 'polite' }), item('+', () => setHold(1), { stay: true, off: hs.every(x => x >= MAX_HOLD), title: 'Longer' }));
+  holdRow.children[1].setAttribute('aria-label', 'Hold shorter'); holdRow.children[3].setAttribute('aria-label', 'Hold longer');
+  frMenu.append(
+    mk('div', { class: 'menu-h', text: many ? n + ' frames selected' : 'Frame ' + (fs[0] + 1) }), holdRow,
+    item('Duplicate ' + what, duplicateFrames, { off: S.frames + n > 12 }),
+    item('Copy ' + what, copyFrameSel),
+    item(TL.clip && TL.clip.length > 1 ? 'Paste ' + TL.clip.length + ' frames after' : 'Paste frame after', pasteFrames, { off: !TL.clip || S.frames + TL.clip.length > 12 }),
+    item('Insert empty frame before', () => insertFrame(fs[0]), { off: S.frames >= 12 }),
+    item('Insert empty frame after', () => insertFrame(fs[n - 1] + 1), { off: S.frames >= 12 }),
+    item('Move left', () => nudgeFrames(-1), { stay: true, off: fs[0] === 0 }),
+    item('Move right', () => nudgeFrames(1), { stay: true, off: fs[n - 1] === S.frames - 1 }),
+    item(playRange ? 'Play every frame' : 'Play only the selected frames', () => { if (playRange){ playRange = null; renderFrames(); toast('Playing every frame'); } else playSelection(); }, { off: !playRange && !many, title: 'A preview of part of the animation. Exports always play every frame' }),
+    item('Select several', () => { TL.multi = !TL.multi; toast(TL.multi ? 'Tap frames to add or remove them' : 'A tap picks one frame again'); }, { role: 'menuitemcheckbox', checked: TL.multi, title: 'For touch screens: each tap adds or removes a frame, as Ctrl/⌘ click does' }),
+    item('Select all frames', () => { TL.sel = new Set(allOrder()); renderFrames(); }, { off: n === S.frames }),
+    item('Delete ' + what, deleteFrames, { off: S.frames - n < 2 }));
+}
+frMenu.addEventListener('keydown', e => {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const items = [...frMenu.querySelectorAll('button:not(:disabled)')], i = items.indexOf(document.activeElement); if (!items.length) return;
+  e.preventDefault(); e.stopPropagation(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+});
+
+// ----- pointer: pick, drag to reorder, long press -----
+// A mouse drags a frame straight away. A finger or a stylus scrolls the strip; holding still on a frame for a moment
+// lifts it, after which it can be dragged, or let go to open the frame menu.
+const frList = $('frlist'), tlDrop = mk('i', { class: 'tl-drop', hidden: true });
+frList.addEventListener('pointerdown', e => {
+  const b = e.target.closest('.fr'); if (!b || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  const f = +b.dataset.f, touchy = e.pointerType !== 'mouse';
+  const d = TL.drag = { id: e.pointerId, f, x: e.clientX, y: e.clientY, on: false, armed: !touchy, touchy, lifted: false, at: -1, keys: { shift: e.shiftKey, meta: e.metaKey || e.ctrlKey }, t: 0 };
+  if (touchy) d.t = setTimeout(() => { if (TL.drag === d){ d.armed = d.lifted = true; b.classList.add('lift'); if (navigator.vibrate) try { navigator.vibrate(8); } catch { /* not allowed */ } } }, 420);
+});
+function tlDropAt(x){
+  const kids = [...frList.querySelectorAll('.fr')]; let at = kids.length;
+  for (let i = 0; i < kids.length; i++){ const r = kids[i].getBoundingClientRect(); if (x < r.left + r.width / 2){ at = i; break; } }
+  return at;
+}
+window.addEventListener('pointermove', e => {
+  const d = TL.drag; if (!d || e.pointerId !== d.id) return;
+  const dx = e.clientX - d.x, dy = e.clientY - d.y;
+  if (!d.on){
+    if (Math.hypot(dx, dy) < 7) return;
+    if (!d.armed){ clearTimeout(d.t); TL.drag = null; return; }   // a finger on the move before the hold: that is a scroll
+    d.on = true; d.fs = TL.sel.has(d.f) && TL.sel.size > 1 ? tlSel() : [d.f];
+    for (const b of frList.querySelectorAll('.fr')) b.classList.toggle('drag', d.fs.includes(+b.dataset.f));
+    try { frList.setPointerCapture(d.id); } catch { /* the pointer is already gone */ }
+  }
+  const r = frList.getBoundingClientRect();
+  if (e.clientX < r.left + 28) frList.scrollLeft -= 10; else if (e.clientX > r.right - 28) frList.scrollLeft += 10;
+  d.at = tlDropAt(e.clientX);
+  const kids = frList.querySelectorAll('.fr'), ref = kids[Math.min(d.at, kids.length - 1)], rr = ref.getBoundingClientRect();
+  if (tlDrop.parentNode !== frList) frList.append(tlDrop);
+  tlDrop.hidden = false; tlDrop.style.left = ((d.at >= kids.length ? rr.right : rr.left) - r.left + frList.scrollLeft - 2) + 'px';
+});
+function tlEndDrag(e, cancelled){
+  const d = TL.drag; if (!d || e.pointerId !== d.id) return;
+  clearTimeout(d.t); TL.drag = null; tlDrop.hidden = true;
+  for (const b of frList.querySelectorAll('.fr')) b.classList.remove('drag', 'lift');
+  if (cancelled) return;
+  if (d.on){ if (d.at >= 0) moveFrames(d.fs, d.at); TL.skipClick = true; setTimeout(() => { TL.skipClick = false; }, 0); return; }
+  if (d.lifted){   // a long press that went nowhere: the frame menu
+    if (!TL.sel.has(d.f)) selectFrame(d.f);
+    const r = frList.children[d.f].getBoundingClientRect(); frMenuCtl.open({ x: r.left, y: r.top });
+    TL.skipClick = true; setTimeout(() => { TL.skipClick = false; }, 0);
+  }
+}
+window.addEventListener('pointerup', e => tlEndDrag(e, false));
+window.addEventListener('pointercancel', e => tlEndDrag(e, true));
+// Once a frame is lifted, the finger moves the frame and not the strip.
+frList.addEventListener('touchmove', e => { if (TL.drag && TL.drag.armed && TL.drag.touchy) e.preventDefault(); }, { passive: false });
+frList.addEventListener('click', e => {
+  const b = e.target.closest('.fr'); if (!b || TL.skipClick) return;
+  selectFrame(+b.dataset.f, e.shiftKey ? 'range' : (e.metaKey || e.ctrlKey || TL.multi) ? 'toggle' : 'one');
+  const nb = frList.children[S.cur]; if (nb) nb.focus({ preventScroll: true });
+});
+frList.addEventListener('contextmenu', e => {
+  const b = e.target.closest('.fr'); if (!b) return;
+  e.preventDefault();
+  if (TL.drag && TL.drag.touchy) return;   // a finger's long press is handled above
+  if (!TL.sel.has(+b.dataset.f)) selectFrame(+b.dataset.f);
+  frMenuCtl.open({ x: e.clientX, y: e.clientY });
+});
+// Keys, while the strip has the focus. Each one handled here stops, so the canvas shortcuts never also fire.
+$('tlBody').addEventListener('keydown', e => {
+  const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase(); let done = true;
+  const go = f => { f = Math.max(0, Math.min(S.frames - 1, f)); if (e.shiftKey){ const a = TL.anchor; selectFrame(f, 'range'); TL.anchor = a; } else selectFrame(f); const b = frList.children[S.cur]; if (b && e.currentTarget.contains(document.activeElement) && document.activeElement !== $('tlTrack')) b.focus({ preventScroll: true }); };
+  if (e.key === 'ArrowLeft' && e.altKey) nudgeFrames(-1);
+  else if (e.key === 'ArrowRight' && e.altKey) nudgeFrames(1);
+  else if (e.key === 'ArrowLeft' && !mod) go(S.cur - 1);
+  else if (e.key === 'ArrowRight' && !mod) go(S.cur + 1);
+  else if (e.key === 'Home') go(0);
+  else if (e.key === 'End') go(S.frames - 1);
+  else if (k === 'd' && e.shiftKey && !mod) duplicateFrames();
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && !mod) deleteFrames();
+  else if (mod && k === 'c') copyFrameSel();
+  else if (mod && k === 'v') pasteFrames();
+  else if (mod && k === 'a'){ TL.sel = new Set(allOrder()); renderFrames(); }
+  else if (e.key === ' ' && !mod) setPlaying(!S.playing);
+  else if ((e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) && frList.children[S.cur]){ const r = frList.children[S.cur].getBoundingClientRect(); frMenuCtl.open({ x: r.left, y: r.bottom }); }
+  else done = false;
+  if (done){ e.preventDefault(); e.stopPropagation(); }
+});
+// The track: drag anywhere on it to scrub.
+const tlTrack = $('tlTrack');
+function tlScrub(e){
+  const r = tlTrack.getBoundingClientRect(), x = Math.max(0, Math.min(0.9999, (e.clientX - r.left) / Math.max(1, r.width)));
+  let total = 0; for (let i = 0; i < S.frames; i++) total += holdOf(S, i);
+  let t = x * total, f = 0; for (; f < S.frames - 1; f++){ const h = holdOf(S, f); if (t < h) break; t -= h; }
+  if (f !== S.cur || S.playing){ if (S.playing) setPlaying(false); TL.sel = new Set([f]); TL.anchor = f; S.cur = f; seekFrame(f); renderFrames(); renderSel(); draw(); }
+}
+tlTrack.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button !== 0) return; e.preventDefault(); tlTrack.focus({ preventScroll: true }); try { tlTrack.setPointerCapture(e.pointerId); } catch { /* gone */ } tlTrack.dataset.drag = '1'; tlScrub(e); });
+tlTrack.addEventListener('pointermove', e => { if (tlTrack.dataset.drag) tlScrub(e); });
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) tlTrack.addEventListener(ev, () => { if (tlTrack.dataset.drag){ delete tlTrack.dataset.drag; autosave(); } });
+
 $('animMode').addEventListener('click', () => {
+  const at = dispFrame();
   S.anim = !S.anim; document.body.classList.toggle('anim', S.anim); $('animMode').setAttribute('aria-pressed', String(S.anim));
-  if (S.anim){ S.cur = Math.min(frame % S.frames, S.frames - 1); if (S.playing) $('play').click(); frame = S.cur; toast('Frame-by-frame: draw on frame ' + (S.cur + 1) + '. Use All frames for backgrounds.'); }
-  renderFrames(); fitCanvas(); invalidate();
+  if (S.anim){ if (S.playing) setPlaying(false); S.cur = Math.min(at, S.frames - 1); seekFrame(S.cur); TL.sel = new Set([S.cur]); toast('Frame-by-frame: draw on frame ' + (S.cur + 1) + '. Use All frames for backgrounds.'); }
+  else playRange = null;
+  renderFrames(); fitCanvas(); invalidate(); renderSel();
 });
 $('frPrev').addEventListener('click', () => selectFrame(S.cur - 1));
 $('frNext').addEventListener('click', () => selectFrame(S.cur + 1));
@@ -3525,7 +4354,29 @@ $('frAdd').addEventListener('click', () => addFrame(false));
 $('frDup').addEventListener('click', () => addFrame(true));
 $('frDel').addEventListener('click', deleteFrame);
 $('allFrames').addEventListener('click', () => { allFrames = !allFrames; renderFrames(); toast(allFrames ? 'New strokes show on every frame' : 'New strokes belong to the current frame'); });
-$('onion').addEventListener('click', () => { onionOn = !onionOn; renderFrames(); draw(); });
+$('tlFold').addEventListener('click', () => { TL.folded = !TL.folded; try { localStorage.setItem('chainpainter:tlFold', TL.folded ? '1' : '0'); } catch { /* private mode */ } renderFrames(); fitCanvas(); });
+// ----- onion skin -----
+function setOnion(patch){
+  Object.assign(ONION, patch);
+  try { localStorage.setItem('chainpainter:onion', JSON.stringify(ONION)); } catch { /* private mode */ }
+  syncOnion(); renderFrames(); touch(); draw();
+}
+function syncOnion(){
+  $('onion').setAttribute('aria-pressed', String(ONION.on)); $('onionOn').setAttribute('aria-pressed', String(ONION.on)); $('onionOn').textContent = ONION.on ? 'On' : 'Off';
+  $('onionPrev').setAttribute('aria-pressed', String(ONION.showPrev)); $('onionNext').setAttribute('aria-pressed', String(ONION.showNext));
+  $('onionPrevN').value = ONION.prev; $('onionNextN').value = ONION.next; $('onionPrevC').value = ONION.cPrev; $('onionNextC').value = ONION.cNext;
+  $('onionOp').value = Math.round(ONION.opacity * 100); $('onionOpOut').value = Math.round(ONION.opacity * 100) + '%';
+}
+$('onion').addEventListener('click', () => setOnion({ on: !ONION.on }));
+floatPop($('onionPop'), $('onionSet'), { onOpen: syncOnion });
+$('onionOn').addEventListener('click', () => setOnion({ on: !ONION.on }));
+$('onionPrev').addEventListener('click', () => setOnion({ showPrev: !ONION.showPrev }));
+$('onionNext').addEventListener('click', () => setOnion({ showNext: !ONION.showNext }));
+$('onionPrevN').addEventListener('change', e => setOnion({ prev: +e.target.value })); $('onionNextN').addEventListener('change', e => setOnion({ next: +e.target.value }));
+for (const ev of ['input', 'change']){
+  $('onionPrevC').addEventListener(ev, e => setOnion({ cPrev: e.target.value })); $('onionNextC').addEventListener(ev, e => setOnion({ cNext: e.target.value }));
+}
+$('onionOp').addEventListener('input', e => setOnion({ opacity: +e.target.value / 100 }));
 // Changing the canvas size keeps the drawing: it is scaled to fit the new canvas and centred. One undo step.
 $('dims').addEventListener('change', async e => {
   const [w, h] = e.target.value.split(',').map(Number);
@@ -3561,7 +4412,7 @@ window.addEventListener('keydown', e => {
   if (plain && HOT[e.key.toLowerCase()]){ e.preventDefault(); setTool(HOT[e.key.toLowerCase()]); return; }
   if (plain && e.key.toLowerCase() === 'y'){ e.preventDefault(); toggleSym(); return; }
   if (plain && (e.key === '[' || e.key === ']')){ e.preventDefault(); S.size = Math.max(1, Math.min(40, S.size + (e.key === ']' ? 1 : -1))); $('size').value = S.size; $('sizeOut').value = S.size; return; }
-  if (plain && e.key === ' ' && e.target.tagName !== 'BUTTON'){ e.preventDefault(); $('play').click(); return; }
+  if (plain && e.key === ' ' && e.target.tagName !== 'BUTTON' && !live){ e.preventDefault(); setPlaying(!S.playing); return; }   // not in the middle of a stroke
   if (plain && e.key === '?'){ e.preventDefault(); showHelp(); return; }
   if (plain && S.anim && (e.key === ',' || e.key === '.')){ e.preventDefault(); selectFrame(S.cur + (e.key === '.' ? 1 : -1)); return; }
   if (plain && e.key.toLowerCase() === 'b'){ e.preventDefault(); setPastels(!document.body.classList.contains('pastels')); return; }
@@ -3637,26 +4488,30 @@ const lsDel = k => { try { localStorage.removeItem(k); } catch { /* nothing to r
 
 // The project as shared in links (the drawing only) and as stored or downloaded (plus the brush in hand).
 function projectJSON(){ return JSON.stringify(serializeDoc(S)); }
-const brushState = () => ({ tool: S.tool, color: S.color, size: S.size, sym: { mode: SYM.mode, n: SYM.n, cx: SYM.cx, cy: SYM.cy, guides: SYM.guides } });
+const brushState = () => ({ tool: S.tool, color: S.color, size: S.size, look: { ...LOOK }, sym: { mode: SYM.mode, n: SYM.n, cx: SYM.cx, cy: SYM.cy, guides: SYM.guides } });
 const projectDoc = () => serializeDoc(S, brushState());
 // Everything that comes from outside (a file, a share link, browser storage) is validated and brought up to the
 // current format by cleanProject() before it touches the editor.
 function loadProject(obj){
   const doc = cleanProject(obj);
   for (const k of ['w', 'h', 'bg', 'name', 'desc', 'abxChain', 'amp', 'fps', 'frames', 'seed', 'anim', 'cur', 'layers', 'active']) S[k] = doc[k];
+  S.hold = doc.hold; S.loop = doc.loop || 'loop'; playRange = null;
   if (doc.brush && !viewing) applyBrush(doc.brush);
   syncControls(true); resetHistory();
 }
 function applyBrush(b){
   if (b.color) setColor(b.color);
   if (b.size){ S.size = b.size; $('size').value = b.size; $('sizeOut').value = b.size; }
+  if (b.look){ for (const k of LOOK_KEYS) delete LOOK[k]; Object.assign(LOOK, cleanLook(b.look, brushProbe())); }
   if (b.sym){ SYM.mode = SYM_MODES.includes(b.sym.mode) ? b.sym.mode : 'off'; if (SYM.mode !== 'off') SYM.last = SYM.mode; SYM.n = symSegments(b.sym.n); SYM.cx = b.sym.cx; SYM.cy = b.sym.cy; if (SYM.cx == null || SYM.cy == null) SYM.cx = SYM.cy = null; SYM.guides = b.sym.guides !== false; renderSym(); }
   if (b.tool && document.querySelector('.tool[data-tool="' + b.tool + '"]')) setTool(b.tool);
 }
 function syncControls(resized = true){
   syncAmpSlider(); $('fps').value = S.fps; $('fpsOut').value = S.fps;
   $('frames').value = S.frames; $('framesOut').value = S.frames; $('bg').value = S.bg;
-  document.body.classList.toggle('anim', S.anim); $('animMode').setAttribute('aria-pressed', String(S.anim)); frame = S.cur; renderFrames();
+  if (playRange && playRange[1] >= S.frames) playRange = null;
+  TL.sel = new Set([S.cur]); TL.anchor = S.cur;   // the document was replaced (opened, undone, redone): one frame in hand
+  document.body.classList.toggle('anim', S.anim); $('animMode').setAttribute('aria-pressed', String(S.anim)); seekFrame(S.cur); renderFrames(); renderSel();
   if (S.anim && S.playing && !viewing){ S.playing = false; $('play').textContent = 'Play'; $('play').setAttribute('aria-pressed', 'false'); }
   $('tokName').value = S.name === 'untitled' ? '' : S.name; $('tokDesc').value = S.desc;
   $('abxChain').value = S.abxChain;
@@ -3786,7 +4641,7 @@ function projectThumb(id, img){
   store.load(id).then(({ doc }) => {
     const d = { ...doc, frames: Math.min(doc.frames, 3) };   // a light preview: at most three wobble frames
     if (d.cur >= d.frames) d.cur = 0;
-    const svg = buildSVG(d, (st, L) => framePaths(st, st.j, layerAmp(L, d), d.seed, d.frames));
+    const svg = buildSVG(d);
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   }).catch(() => { img.replaceWith(Object.assign(document.createElement('span'), { className: 'pthumb broken', textContent: '?' })); });
 }
@@ -3846,7 +4701,7 @@ async function showProjects(){
 $('projList').addEventListener('click', showProjects);
 // ---------- SVG export ----------
 // The exporter is lib/svg.js; here it is fed the cached path data, so writing the SVG is mostly string joining.
-function toSVG(){ return buildSVG(S, dOf); }
+function toSVG(){ return buildSVG(S, partsOf); }
 function updateStat(){
   const svg = toSVG();
   const bytes = new TextEncoder().encode(svg).length, n = totalStrokes();
@@ -3926,7 +4781,7 @@ function updateBudget(svg){
   });
 }
 // Size of a candidate document that is not the live one (so nothing is cached for it).
-const sizeOfDoc = d => utf8(buildSVG(d, (st, L) => framePaths(st, st.j, layerAmp(L, d), d.seed, d.frames))).length;
+const sizeOfDoc = d => utf8(buildSVG(d)).length;
 // Simplify freehand strokes with a growing tolerance (and drop wobble frames) until the SVG fits. One undo step.
 async function fitToBudget(){
   const before = budgetBytes();
@@ -3934,7 +4789,12 @@ async function fitToBudget(){
   if (!(await ask('Simplify strokes until the SVG is under 48 KB? Undo brings the original back.'))) return;
   const best = optimizeDoc(S, BUDGET, sizeOfDoc);
   if (best.doc !== S){ S.layers = best.doc.layers; S.frames = best.doc.frames; S.cur = Math.min(S.cur, S.frames - 1); syncControls(false); invalidate(); draw(); }
-  toast(best.bytes <= BUDGET ? 'Fits: ' + fmtKB(before) + ' → ' + fmtKB(best.bytes) + '. Undo to revert' : 'Still ' + fmtKB(best.bytes) + ' after simplifying. Remove some strokes or layers');
+  if (best.bytes <= BUDGET){ toast('Fits: ' + fmtKB(before) + ' → ' + fmtKB(best.bytes) + '. Undo to revert'); return; }
+  // Styles and motion are never taken away to save space. When they are what keeps the file large, say so, so the
+  // artist can choose what to change.
+  const styled = S.layers.some(L => L.strokes.some(st => st.sty || st.mo));
+  const looks = styled ? best.bytes - sizeOfDoc({ ...S, layers: S.layers.map(L => ({ ...L, strokes: L.strokes.map(st => (st.sty || st.mo) ? withLook(st, { sty: undefined, mo: undefined }) : st) })) }) : 0;
+  toast('Still ' + fmtKB(best.bytes) + ' after simplifying. ' + (looks > best.bytes * 0.2 ? 'Styles and motion are ' + fmtKB(looks) + ' of that and were all kept: try a lighter style on some strokes' : 'Remove some strokes or layers'));
 }
 $('fit').addEventListener('click', fitToBudget);
 const abxDesc = () => $('tokDesc').value.trim() || 'Drawn with ChainPainter';
@@ -3965,7 +4825,7 @@ function renderFrameTo(f, k){
   S.layers.forEach((L, li) => {
     if (!L.visible || !L.strokes.length) return;
     lc.setTransform(1, 0, 0, 1, 0, 0); lc.globalCompositeOperation = 'source-over'; lc.clearRect(0, 0, W, H); lc.scale(k, k);
-    paintList(lc, L.strokes, f, st => cachedPath(st, L, f));
+    paintList(lc, L.strokes, f, st => cachedParts(st, L, f));
     if (L.glitch) drawGlitch(oc, lay, li, f, k, layerAlpha(L)); else { oc.globalAlpha = layerAlpha(L); oc.drawImage(lay, 0, 0); oc.globalAlpha = 1; }
   });
   return oc.getImageData(0, 0, W, H);
@@ -3975,11 +4835,14 @@ async function downloadGIF(){
   toast('Rendering GIF…'); await new Promise(r => setTimeout(r, 30));
   try {
     // The GIF moves exactly when the SVG does (wobble, glitch or drawn frames).
-    const F = isAnimated(S) ? S.frames : 1;
+    // It also keeps the SVG's timing: the same order, each frame up for as long as it is held, once or forever.
+    const seq = isAnimated(S) ? playSeq(S) : [{ f: 0, n: 1 }], F = seq.length;
     const k = Math.min(2, 1024 / Math.max(S.w, S.h));
-    const frames = []; for (let f = 0; f < F; f++){ frames.push(renderFrameTo(f, k)); await new Promise(r => setTimeout(r, 0)); }
+    const made = new Map(), frames = [];   // a frame shown twice (ping-pong) is rendered once
+    for (const s of seq){ if (!made.has(s.f)){ made.set(s.f, renderFrameTo(s.f, k)); await new Promise(r => setTimeout(r, 0)); } frames.push(made.get(s.f)); }
     const W = frames[0].width, H = frames[0].height;
-    const bytes = encodeGIF(frames, S.fps);
+    const bytes = encodeGIF(frames, S.fps, { ticks: seq.map(s => s.n), once: S.loop === 'once' });
+    window.__cpLastGif = { bytes: bytes.length, sum: bytes.reduce((a, b) => (a * 31 + b) >>> 0, 7), frames: F, ticks: seq.map(s => s.n), order: seq.map(s => s.f), once: S.loop === 'once' };   // read by the tests
     const blob = new Blob([bytes], { type: 'image/gif' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (S.name || 'chainpainter') + '.gif'; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
@@ -4002,7 +4865,7 @@ function mk(tag, attrs, ...kids){
   for (const kid of kids) if (kid != null) n.append(kid);
   return n;
 }
-const svgOfDoc = d => buildSVG(d, (st, L) => framePaths(st, st.j, layerAmp(L, d), d.seed, d.frames));
+const svgOfDoc = d => buildSVG(d);
 // A candidate at the chosen level. Returns { doc, svg, bytes }; doc === S when nothing would change.
 function exportCandidate(level){
   let doc = S;
@@ -4221,7 +5084,8 @@ window.ChainPainter = {
   refreshBudget: () => updateBudget(),
 };
 // Internals for the automated tests and for debugging in the console. Nothing in the app reads this.
-window.__cp = { S, hist, get frame(){ return dispFrame(); }, draw, toSVG, undo: () => undoDoc(), redo: () => redoDoc(), change: () => { invalidate(); draw(); }, bitmaps, shareURL: () => shareURL(), sel: () => [...selNow()], selBox: () => selBox(), handles: () => selHandles(selBox()) };
+window.__cp = { S, hist, get frame(){ return dispFrame(); }, draw, toSVG, undo: () => undoDoc(), redo: () => redoDoc(), change: () => { invalidate(); draw(); }, bitmaps, shareURL: () => shareURL(), sel: () => [...selNow()], selBox: () => selBox(), handles: () => selHandles(selBox()),
+  seek: f => { if (S.anim && !S.playing) S.cur = Math.max(0, Math.min(S.frames - 1, f)); seekFrame(f); draw(); }, tick: t => { frame = t; draw(); }, LOOK, TL, ONION, setPlaying, restyle: patch => lookChange(patch), setSel: list => setSelection(list) };
 // ---------- boot ----------
 (async () => {
   let shared = null;

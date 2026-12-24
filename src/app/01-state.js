@@ -6,6 +6,8 @@ const S = {
   layers: [], active: 0, name: 'untitled', desc: '',
   abxChain: 'ethereum',
   anim: false, cur: 0, // frame-by-frame mode and the frame being edited
+  hold: undefined,     // ticks each frame stays up: [1, 2, …], or undefined when every frame lasts one tick
+  loop: 'loop',        // how the frames play: loop, pingpong, reverse or once
 };
 const PALETTE = ['#161616','#ffffff','#7a7a7a','#c3c3c3','#ff2a2a','#ff8a00','#ffe600','#2fd12f','#00b7a5','#1f6bff','#7a2bff','#ff3fb3','#7a3b00'];
 // Brinkman pastels: hidden until you press B or tap the secret spot beside the credit link.

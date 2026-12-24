@@ -102,13 +102,39 @@ function copyDialog(text, label){
   $('dlgNo').onclick = done; v.onclick = e => { if (e.target === v) done(); }; inp.onkeydown = e => { if (e.key === 'Escape') done(); };
   setTimeout(() => { inp.focus(); try { inp.setSelectionRange(0, text.length); } catch {} }, 0);
 }
+// A floating panel opened by a button (a bottom sheet on phones, see styles.css). It sits directly in <body>, so no
+// scrolling container can clip it. A click outside or Escape closes it, and focus goes back to the button.
+// open({ x, y }) puts it at a point instead (a context menu).
+const floatPops = [];
+function floatPop(pop, btn, { onOpen, onClose } = {}){
+  let anchor = null;
+  const place = () => {
+    if (document.body.classList.contains('mobile')){ pop.style.left = pop.style.top = ''; return; }
+    const r = anchor ? { left: anchor.x, right: anchor.x, top: anchor.y, bottom: anchor.y } : btn.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight, vw = window.innerWidth, vh = window.innerHeight;
+    pop.style.left = Math.max(8, Math.min(vw - w - 8, r.left)) + 'px';
+    pop.style.top = (r.bottom + 6 + h <= vh - 8 ? r.bottom + 6 : Math.max(8, r.top - 6 - h)) + 'px';
+  };
+  const ctl = {
+    open(at){ for (const o of floatPops) if (o !== ctl) o.close(); anchor = at || null; pop.hidden = false; if (btn) btn.setAttribute('aria-expanded', 'true'); if (onOpen) onOpen(); place(); },
+    close(focus){ if (pop.hidden) return; pop.hidden = true; if (btn){ btn.setAttribute('aria-expanded', 'false'); if (focus) btn.focus({ preventScroll: true }); } if (onClose) onClose(); },
+    toggle(){ if (pop.hidden) ctl.open(); else ctl.close(true); }, place,
+  };
+  if (btn) btn.addEventListener('click', () => ctl.toggle());
+  // Escape closes it wherever the focus is, unless a question is open on top of it.
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !pop.hidden && !document.querySelector('.veil.open')){ e.preventDefault(); e.stopPropagation(); ctl.close(true); } }, true);
+  document.addEventListener('pointerdown', e => { if (!pop.hidden && !pop.contains(e.target) && !(btn && btn.contains(e.target)) && !(e.target.closest && e.target.closest('.veil'))) ctl.close(false); }, true);   // a question asked from the panel leaves it open
+  window.addEventListener('resize', () => { if (!pop.hidden) place(); });
+  const x = pop.querySelector('.pop-x'); if (x) x.addEventListener('click', () => ctl.close(true));
+  floatPops.push(ctl); return ctl;
+}
 const SHORTCUTS = [
     ['Tools', [['P', 'Pencil'], ['L', 'Line'], ['R', 'Rectangle'], ['O', 'Ellipse'], ['E', 'Eraser'], ['G', 'Fill bucket'], ['V', 'Select'], ['M', 'Move layer']]],
     ['Select tool', [['Click', 'Select a stroke (or its group)'], ['Drag', 'Marquee or lasso around strokes'], ['Shift click', 'Add to or remove from the selection'], ['Ctrl/⌘ A', 'Select all on the layer'], ['Arrows', 'Nudge 1 px (Shift: 10 px)'], ['Delete', 'Delete the selection'], ['Ctrl/⌘ D', 'Duplicate'], ['Ctrl/⌘ C / X / V', 'Copy, cut, paste'], ['Ctrl/⌘ G', 'Group (Shift: ungroup)'], ['Ctrl/⌘ ] / [', 'Bring forward / send backward'], ['Shift while dragging', 'Move straight, scale freely, rotate in 15° steps'], ['Alt while scaling', 'Scale about the centre'], ['Esc', 'Cancel, or let go of the selection']]],
     ['Drawing', [['[  ]', 'Brush size'], ['Y', 'Symmetry on / off'], ['Pinch / Ctrl+scroll', 'Zoom the canvas'], ['Ctrl/⌘ Z', 'Undo'], ['Shift Ctrl/⌘ Z', 'Redo'], ['Arrows', 'Nudge layer (Move tool)'], ['Shift Arrows', 'Nudge 10 px']]],
-    ['Frames', [[', .', 'Previous / next frame (frame-by-frame)']]],
+    ['Frames', [[', .', 'Previous / next frame (frame-by-frame)'], ['← →', 'Previous / next frame, with the timeline in focus'], ['Shift ← →', 'Select more frames, with the timeline in focus'], ['Shift D', 'Duplicate the selected frames, with the timeline in focus'], ['Delete', 'Delete the selected frames, with the timeline in focus'], ['Ctrl/⌘ C  V', 'Copy and paste frames, with the timeline in focus'], ['Shift click', 'Select a run of frames'], ['Ctrl/⌘ click', 'Add or remove one frame from the selection'], ['Drag a frame', 'Move it to another place'], ['Right-click a frame', 'Frame menu: hold, copy, paste, insert, move, play a range'], ['Drag the bar above the frames', 'Scrub the playhead']]],
+    ['Stroke look', [['Select, then Edit look', 'Change colour, width, opacity, style and motion of drawn strokes'], ['Click a swatch', 'Recolour the selected strokes (Select tool)']]],
     ['App', [['Space', 'Play / pause'], ['Ctrl/⌘ S', 'Save project'], ['F', 'Full screen'], ['?', 'This list (it has a search box)']]],
-    ['Touch and stylus', [['Two-finger tap', 'Undo'], ['Three-finger tap', 'Redo'], ['Pinch', 'Zoom the canvas'], ['Two-finger drag', 'Pan the canvas'], ['Finger drag in pen-only mode', 'Pan, so only the stylus draws'], ['Long press a colour you added', 'Remove it from the palette (keyboard: Delete)'], ['Tab strip', 'Open a panel; tap it again or press Esc to close']]],
+    ['Touch and stylus', [['Two-finger tap', 'Undo'], ['Three-finger tap', 'Redo'], ['Pinch', 'Zoom the canvas'], ['Two-finger drag', 'Pan the canvas'], ['Finger drag in pen-only mode', 'Pan, so only the stylus draws'], ['Long press a frame', 'Frame menu; keep holding and drag to move the frame'], ['Swipe the frame strip', 'Scroll through the frames'], ['Long press a colour you added', 'Remove it from the palette (keyboard: Delete)'], ['Tab strip', 'Open a panel; tap it again or press Esc to close']]],
   ];
 // The shortcut reference: every shortcut and gesture in one list, with a search box that filters as you type.
 function showHelp(){

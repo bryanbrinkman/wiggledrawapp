@@ -49,7 +49,7 @@ function updateBudget(svg){
   });
 }
 // Size of a candidate document that is not the live one (so nothing is cached for it).
-const sizeOfDoc = d => utf8(buildSVG(d, (st, L) => framePaths(st, st.j, layerAmp(L, d), d.seed, d.frames))).length;
+const sizeOfDoc = d => utf8(buildSVG(d)).length;
 // Simplify freehand strokes with a growing tolerance (and drop wobble frames) until the SVG fits. One undo step.
 async function fitToBudget(){
   const before = budgetBytes();
@@ -57,7 +57,12 @@ async function fitToBudget(){
   if (!(await ask('Simplify strokes until the SVG is under 48 KB? Undo brings the original back.'))) return;
   const best = optimizeDoc(S, BUDGET, sizeOfDoc);
   if (best.doc !== S){ S.layers = best.doc.layers; S.frames = best.doc.frames; S.cur = Math.min(S.cur, S.frames - 1); syncControls(false); invalidate(); draw(); }
-  toast(best.bytes <= BUDGET ? 'Fits: ' + fmtKB(before) + ' → ' + fmtKB(best.bytes) + '. Undo to revert' : 'Still ' + fmtKB(best.bytes) + ' after simplifying. Remove some strokes or layers');
+  if (best.bytes <= BUDGET){ toast('Fits: ' + fmtKB(before) + ' → ' + fmtKB(best.bytes) + '. Undo to revert'); return; }
+  // Styles and motion are never taken away to save space. When they are what keeps the file large, say so, so the
+  // artist can choose what to change.
+  const styled = S.layers.some(L => L.strokes.some(st => st.sty || st.mo));
+  const looks = styled ? best.bytes - sizeOfDoc({ ...S, layers: S.layers.map(L => ({ ...L, strokes: L.strokes.map(st => (st.sty || st.mo) ? withLook(st, { sty: undefined, mo: undefined }) : st) })) }) : 0;
+  toast('Still ' + fmtKB(best.bytes) + ' after simplifying. ' + (looks > best.bytes * 0.2 ? 'Styles and motion are ' + fmtKB(looks) + ' of that and were all kept: try a lighter style on some strokes' : 'Remove some strokes or layers'));
 }
 $('fit').addEventListener('click', fitToBudget);
 const abxDesc = () => $('tokDesc').value.trim() || 'Drawn with ChainPainter';

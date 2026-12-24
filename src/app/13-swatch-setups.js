@@ -52,8 +52,11 @@ function setColor(c){
   S.color = c; $('custom').value = c;
   pal.querySelectorAll('.swatch').forEach(s => s.setAttribute('aria-pressed', s.dataset.color === c ? 'true' : 'false'));
 }
+// A colour chosen by hand: the brush takes it, and so do the strokes selected with the Select tool.
+function pickColor(c){ setColor(c); if (lookTargets().length) lookChange({ color: c }); }
 // Safari's colour picker fires only "change" (Chrome fires "input" live), so listen to both.
-['input', 'change'].forEach(ev => $('custom').addEventListener(ev, e => setColor(e.target.value)));
+$('custom').addEventListener('input', e => { setColor(e.target.value); if (lookTargets().length) lookInput({ color: e.target.value }); });
+$('custom').addEventListener('change', e => pickColor(e.target.value));
 function setPastels(on, quiet){
   document.body.classList.toggle('pastels', on);
   try { localStorage.setItem('chainpainter:pastels', on ? '1' : '0'); } catch {}
@@ -83,16 +86,22 @@ $('amp').addEventListener('change', () => { renderLayers(); invalidate(); draw()
 $('wigScope').addEventListener('click', () => { wigScope = wigScope === 'all' ? 'layer' : 'all'; syncAmpSlider(); });
 bindRange('fps', 'fps', 'fpsOut');
 $('fps').addEventListener('change', () => invalidate());
-bindRange('frames', 'frames', 'framesOut', () => { S.cur = Math.min(S.cur, S.frames - 1); renderFrames(); touch(); draw(); });
+bindRange('frames', 'frames', 'framesOut', () => { setFrameCount(S.frames); renderFrames(); touch(); draw(); });
 $('frames').addEventListener('change', () => { invalidate(); draw(); });
 // Safari's colour picker fires only "change"; Chrome fires "input" while the picker is open and "change" when it closes.
 $('bg').addEventListener('input', e => { S.bg = e.target.value; touch(); draw(); });
 $('bg').addEventListener('change', e => { S.bg = e.target.value; invalidate(); draw(); });
-$('play').addEventListener('click', e => {
-  S.playing = !S.playing; wake(); e.target.textContent = S.playing ? 'Pause' : 'Play';
-  e.target.setAttribute('aria-pressed', String(S.playing));
-  if (!S.playing && S.anim) frame = S.cur;
-  $('fplay').textContent = e.target.textContent; $('fplay').setAttribute('aria-pressed', String(S.playing));
+function setPlaying(on){
+  if (on === S.playing) return;
+  S.playing = on; const b = $('play'); b.textContent = on ? 'Pause' : 'Play'; b.setAttribute('aria-pressed', String(on));
+  if (on){
+    // Start from the frame in hand; a piece that plays once starts over when it had reached its end.
+    if (S.anim) seekFrame(playRange && (S.cur < playRange[0] || S.cur > playRange[1]) ? playRange[0] : S.cur);
+    if (S.loop === 'once' && frame >= seqTicks(playOrder()) - 1) frame = 0;
+  } else if (S.anim) seekFrame(S.cur);   // back to the frame being edited
+  wake(); $('fplay').textContent = b.textContent; $('fplay').setAttribute('aria-pressed', String(on));
   renderFrames(); draw();
-});
+}
+function stopAtEnd(){ setPlaying(false); }
+$('play').addEventListener('click', () => setPlaying(!S.playing));
 $('fplay').addEventListener('click', () => $('play').click());

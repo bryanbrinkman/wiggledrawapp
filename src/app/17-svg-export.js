@@ -1,6 +1,6 @@
 // ---------- SVG export ----------
 // The exporter is lib/svg.js; here it is fed the cached path data, so writing the SVG is mostly string joining.
-function toSVG(){ return buildSVG(S, dOf); }
+function toSVG(){ return buildSVG(S, partsOf); }
 function updateStat(){
   const svg = toSVG();
   const bytes = new TextEncoder().encode(svg).length, n = totalStrokes();

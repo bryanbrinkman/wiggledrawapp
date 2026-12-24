@@ -9,4 +9,5 @@ window.ChainPainter = {
   refreshBudget: () => updateBudget(),
 };
 // Internals for the automated tests and for debugging in the console. Nothing in the app reads this.
-window.__cp = { S, hist, get frame(){ return dispFrame(); }, draw, toSVG, undo: () => undoDoc(), redo: () => redoDoc(), change: () => { invalidate(); draw(); }, bitmaps, shareURL: () => shareURL(), sel: () => [...selNow()], selBox: () => selBox(), handles: () => selHandles(selBox()) };
+window.__cp = { S, hist, get frame(){ return dispFrame(); }, draw, toSVG, undo: () => undoDoc(), redo: () => redoDoc(), change: () => { invalidate(); draw(); }, bitmaps, shareURL: () => shareURL(), sel: () => [...selNow()], selBox: () => selBox(), handles: () => selHandles(selBox()),
+  seek: f => { if (S.anim && !S.playing) S.cur = Math.max(0, Math.min(S.frames - 1, f)); seekFrame(f); draw(); }, tick: t => { frame = t; draw(); }, LOOK, TL, ONION, setPlaying, restyle: patch => lookChange(patch), setSel: list => setSelection(list) };
