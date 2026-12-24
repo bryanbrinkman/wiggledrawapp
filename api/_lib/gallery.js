@@ -273,12 +273,16 @@ export async function getThumb(ctx, id){ const item = await getItem(ctx, id); co
 export async function getSource(ctx, id){ const item = await getItem(ctx, id); const src = item.remix ? await ctx.store.get(K.src(id)) : null; if (!src) throw new ApiError(404, 'not_found', 'The artist has not shared a remixable source.'); return src; }
 
 // ---------- moderation and backfill (admin only) ----------
-export function isAdmin(env, header){
-  const want = env.GALLERY_ADMIN_TOKEN, got = /^Bearer (.+)$/.exec(header || '');
-  if (!want || want.length < 16 || !got) return false;
+// Does this Authorization header carry this secret? Compared in constant time, and a secret shorter than 16
+// characters is never accepted, so a weak or empty setting cannot open anything.
+export function bearerMatches(want, header){
+  const got = /^Bearer (.+)$/.exec(header || '');
+  if (typeof want !== 'string' || want.length < 16 || !got) return false;
   const a = createHash('sha256').update(want).digest(), b = createHash('sha256').update(got[1]).digest();
   return timingSafeEqual(a, b);
 }
+export const isAdmin = (env, header) => bearerMatches(env.GALLERY_ADMIN_TOKEN, header);
+export const isCron = (env, header) => bearerMatches(env.CRON_SECRET, header);
 // Lists tokens of a contract that already hold ChainPainter-format art but were minted without a gallery session
 // (for example before the gallery existed). They are marked as format-matched, since nothing ties them to a session.
 export async function backfill(ctx, body){

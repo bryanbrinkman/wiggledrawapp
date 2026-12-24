@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import { storeFromEnv } from './_lib/store.js';
 import { rpcClient, ensName } from './_lib/chain.js';
-import { ApiError, rateLimit, createSession, register, reconcile, list, getItem, getImage, getThumb, getSource, admin, isAdmin } from './_lib/gallery.js';
+import { ApiError, rateLimit, createSession, register, reconcile, list, getItem, getImage, getThumb, getSource, admin, isAdmin, isCron } from './_lib/gallery.js';
 
 const SITE_ORIGINS = ['https://www.chainpainter.app', 'https://chainpainter.app', 'https://chainpainter.vercel.app'];
 const MAX_BODY = 1_400_000;   // a project source (700 KB) plus a preview picture (560 KB as base64) fits; nothing legitimate is bigger
@@ -34,8 +34,7 @@ export async function handle(req, deps = {}){
     const authed = isAdmin(ctx.env, req.headers.authorization);
     if (req.method === 'GET' || req.method === 'HEAD'){
       if (op === 'reconcile'){
-        const cron = ctx.env.CRON_SECRET && req.headers.authorization === 'Bearer ' + ctx.env.CRON_SECRET;
-        if (!cron && !authed) throw new ApiError(401, 'unauthorized', 'Not allowed.');
+        if (!isCron(ctx.env, req.headers.authorization) && !authed) throw new ApiError(401, 'unauthorized', 'Not allowed.');
         return json(200, await reconcile(ctx, { max: 25 }));
       }
       // Pictures are requested in bursts while scrolling (and are cached by the CDN); the data calls are far fewer.

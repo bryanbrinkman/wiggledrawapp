@@ -12,7 +12,7 @@ const CONTRACT = addr(0xc0ffee), ALICE = addr(0xa11ce), BOB = addr(0xb0b), TOKEN
 const ORIGIN = 'https://www.chainpainter.app';
 function setup(envExtra = {}){
   const chain = mockChain(), store = memoryStore(); let t = 1_800_000_000_000;
-  const deps = { store, env: { GALLERY_ADMIN_TOKEN: TOKEN, CRON_SECRET: 'cron-secret', ...envExtra }, now: () => t, rpc: chain.rpc, seed: [] };
+  const deps = { store, env: { GALLERY_ADMIN_TOKEN: TOKEN, CRON_SECRET: 'cron-secret-0123', ...envExtra }, now: () => t, rpc: chain.rpc, seed: [] };
   const call = async (method, op, { query = {}, body, headers = {}, ip = '1.2.3.4' } = {}) => {
     const out = await handle({ method, query: { op, ...query }, body, ip, headers: { host: 'www.chainpainter.app', ...(method === 'POST' ? { origin: ORIGIN, 'content-type': 'application/json' } : {}), ...headers } }, deps);
     return { status: out.status, headers: out.headers, raw: out.body, json: /json/.test(out.headers['content-type']) ? JSON.parse(out.body) : null };
@@ -122,7 +122,7 @@ test('requests must come from the site, as JSON, within rate limits; admin needs
   assert.equal((await s.admin({ action: 'list' })).status, 200);
   let locked; for (let i = 0; i < 11; i++) locked = await s.call('POST', 'admin', { body: { action: 'list' }, headers: { authorization: 'Bearer guess' + i }, ip: '7.7.7.7' });
   assert.equal(locked.status, 429, 'token guessing is throttled');
-  assert.equal((await s.call('GET', 'reconcile')).status, 401); assert.equal((await s.call('GET', 'reconcile', { headers: { authorization: 'Bearer cron-secret' } })).status, 200);
+  assert.equal((await s.call('GET', 'reconcile')).status, 401); assert.equal((await s.call('GET', 'reconcile', { headers: { authorization: 'Bearer cron-secret-0123' } })).status, 200);
   // a short or missing admin token never authorises anyone
   const weak = setup({ GALLERY_ADMIN_TOKEN: 'short' }); assert.equal((await weak.call('POST', 'admin', { body: { action: 'list' }, headers: { authorization: 'Bearer short' } })).status, 401);
   // without a datastore the API says so
@@ -146,19 +146,19 @@ test('reconciliation lists mints whose browser never reported back, and drops wh
   // D: a session for a mint that never happened; E: somebody else minted the same picture (must not satisfy D)
   await s.session(svg4, { tokenId: '3' }); s.chain.mint({ contract: CONTRACT, wallet: BOB, tokenId: '3', svg: svg4 });
   s.chain.head += 10;
-  let out = (await s.call('GET', 'reconcile', { headers: { authorization: 'Bearer cron-secret' } })).json;
+  let out = (await s.call('GET', 'reconcile', { headers: { authorization: 'Bearer cron-secret-0123' } })).json;
   assert.equal(out.registered, 0, 'sessions younger than 90 seconds are left to the browser');
   s.tick(120000);
-  out = (await s.call('GET', 'reconcile', { headers: { authorization: 'Bearer cron-secret' } })).json;
+  out = (await s.call('GET', 'reconcile', { headers: { authorization: 'Bearer cron-secret-0123' } })).json;
   assert.equal(out.registered, 3, JSON.stringify(out));
   let l = (await s.call('GET', 'list', { query: { sort: 'oldest' } })).json;
   assert.deepEqual(l.items.map(i => i.tokenId), ['0', '1', '2']); assert.deepEqual(l.items.map(i => i.title), ['A drawing', 'Found by scan', 'Second try']); assert.ok(l.items.every(i => i.via === 'session' && i.mintedAt > 0));
   assert.equal(Object.keys(await s.store.hgetall('cp:pending')).length, 1, 'only the mint that never happened is still waiting');
   // running it again changes nothing
-  s.tick(120000); out = (await s.call('GET', 'reconcile', { headers: { authorization: 'Bearer cron-secret' } })).json; assert.equal(out.registered, 0);
+  s.tick(120000); out = (await s.call('GET', 'reconcile', { headers: { authorization: 'Bearer cron-secret-0123' } })).json; assert.equal(out.registered, 0);
   s.tick(6000); assert.equal((await s.call('GET', 'list')).json.stats.artworks, 3);
   // after four days the leftover session is forgotten
-  s.tick(5 * 86400000); out = (await s.call('GET', 'reconcile', { headers: { authorization: 'Bearer cron-secret' } })).json; assert.equal(out.dropped, 1);
+  s.tick(5 * 86400000); out = (await s.call('GET', 'reconcile', { headers: { authorization: 'Bearer cron-secret-0123' } })).json; assert.equal(out.dropped, 1);
   assert.deepEqual(await s.store.hgetall('cp:pending'), {});
   // visiting the gallery also nudges reconciliation (at most once a minute)
   const s2 = setup(), svg = exportOf(projectDoc(9)); await s2.session(svg); s2.chain.mint({ contract: CONTRACT, wallet: ALICE, tokenId: '0', svg }); s2.chain.head += 5; s2.tick(200000);
@@ -354,14 +354,14 @@ test('earlier mints: listed only when their transaction and on-chain image check
   assert.deepEqual(again.json.added, []); assert.deepEqual(again.json.refused, []); assert.equal(s.chain.calls.filter((m, i) => i >= calls && m === 'eth_getTransactionReceipt').length, 1, 'only the unknown transaction is looked up again');
   // a moderator removes one: the daily pass must not bring it back
   await s.admin({ action: 'remove', id: old.id }); s.tick(200000);
-  const cron = await s.call('GET', 'reconcile', { headers: { authorization: 'Bearer cron-secret' } }); assert.equal(cron.status, 200, cron.raw); assert.equal(cron.json.imported, 0);
+  const cron = await s.call('GET', 'reconcile', { headers: { authorization: 'Bearer cron-secret-0123' } }); assert.equal(cron.status, 200, cron.raw); assert.equal(cron.json.imported, 0);
   s.tick(6000); assert.equal((await s.call('GET', 'list')).json.stats.artworks, 1);
   // the chain being unreachable settles nothing: the entry is tried again later
   const s2 = setup(); const tx2 = s2.chain.mint({ contract: CONTRACT, wallet: ALICE, tokenId: '0', svg }); s2.chain.head += 5; s2.deps.seed = [{ chainId: 1, contract: CONTRACT, tokenId: '0', tx: tx2 }];
   s2.chain.down = true; assert.deepEqual((await s2.admin({ action: 'importPast' })).json, { added: [], refused: [], waiting: [`1-${CONTRACT}-0`] });
   s2.chain.down = false; s2.tick(200000); const soon = s2.chain.calls.length;
-  assert.equal((await s2.call('GET', 'reconcile', { headers: { authorization: 'Bearer cron-secret' } })).json.imported, 0); assert.equal(s2.chain.calls.length, soon, 'not retried on every pass: visitors are not kept waiting on a slow chain');
-  s2.tick(3600000); assert.equal((await s2.call('GET', 'reconcile', { headers: { authorization: 'Bearer cron-secret' } })).json.imported, 1, 'an hour on, the daily pass picks it up');
+  assert.equal((await s2.call('GET', 'reconcile', { headers: { authorization: 'Bearer cron-secret-0123' } })).json.imported, 0); assert.equal(s2.chain.calls.length, soon, 'not retried on every pass: visitors are not kept waiting on a slow chain');
+  s2.tick(3600000); assert.equal((await s2.call('GET', 'reconcile', { headers: { authorization: 'Bearer cron-secret-0123' } })).json.imported, 1, 'an hour on, the daily pass picks it up');
 });
 
 test('the built-in list of earlier mints is well formed', async () => {
@@ -383,4 +383,17 @@ test('chain client: a pruned endpoint saying "not found" is not believed until e
   await assert.rejects(client(['https://down.example'])('eth_getTransactionReceipt', ['0x1'], { deep: true }), /503/);
   answers['https://archive.example'] = { error: { message: 'boom' } };
   await assert.rejects(client(['https://archive.example'])('eth_call', []), /rpc: boom/);
+});
+
+test('the cron secret: wrong, missing, short or near-miss values never run the reconcile', async () => {
+  const good = 'cron-secret-0123', s = setup(), go = (sx, auth) => sx.call('GET', 'reconcile', { headers: auth === undefined ? {} : { authorization: auth } });
+  assert.equal((await go(s, 'Bearer ' + good)).status, 200);
+  for (const auth of [undefined, '', 'Bearer', 'Bearer ', good, 'bearer ' + good, 'Bearer ' + good + 'x', 'Bearer ' + good.slice(0, -1), 'Bearer ' + good.toUpperCase(), 'Basic ' + good, 'Bearer undefined'])
+    assert.equal((await go(s, auth)).status, 401, JSON.stringify(auth));
+  // a weak setting opens nothing, even to a caller who knows it; nor does having none at all
+  const weak = setup({ CRON_SECRET: 'short' }); assert.equal((await go(weak, 'Bearer short')).status, 401);
+  const none = setup({ CRON_SECRET: undefined }); assert.equal((await go(none, 'Bearer undefined')).status, 401); assert.equal((await go(none, 'Bearer ')).status, 401);
+  const empty = setup({ CRON_SECRET: '' }); assert.equal((await go(empty, 'Bearer ')).status, 401);
+  // the admin token still works for it
+  assert.equal((await go(none, 'Bearer ' + TOKEN)).status, 200);
 });

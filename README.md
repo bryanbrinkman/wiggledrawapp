@@ -101,7 +101,7 @@ The gallery needs a Redis database reachable over HTTPS: Upstash Redis, which is
 |---|---|---|
 | `KV_REST_API_URL`, `KV_REST_API_TOKEN` | yes | Redis REST endpoint and token. `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are accepted too. The Vercel integration sets these. |
 | `GALLERY_ADMIN_TOKEN` | for moderation | At least 16 characters. Sent as a Bearer token by the admin panel. |
-| `CRON_SECRET` | recommended | Vercel sends it with the daily reconcile call, so nobody else can trigger it. |
+| `CRON_SECRET` | recommended | At least 16 characters; a shorter one is never accepted. Vercel sends it with the daily reconcile call, so nobody else can trigger it. |
 | `RPC_URL_1`, `RPC_URL_8453`, `RPC_URL_42161`, `RPC_URL_11155111`, `RPC_URL_84532` | recommended | Comma-separated HTTPS RPC URLs per chain id. Without them public endpoints are used, which are rate limited. |
 | `GALLERY_TESTNETS` | optional | `0` keeps Sepolia and Base Sepolia mints out of the gallery. Default: listed, marked as testnet. |
 | `GALLERY_CONFIRMATIONS` | optional | Confirmations required before listing. Default 2. |

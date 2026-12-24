@@ -13,7 +13,7 @@ const ALICE = '0x00000000000000000000000000000000000A11cE', FACTORY = '0x83222f7
 let site, chain, store, deps, clock = 1_800_000_000_000, blocks;
 before(async () => {
   chain = mockChain(); store = memoryStore();
-  deps = { store, env: { CRON_SECRET: 'cron' }, now: () => clock, rpc: chain.rpc, ens: async () => null };
+  deps = { store, env: { CRON_SECRET: 'cron-secret-0123' }, now: () => clock, rpc: chain.rpc, ens: async () => null };
   site = await startServer({ deps });
   blocks = setInterval(() => { chain.head++; }, 150);   // the chain keeps producing blocks
 });
@@ -181,9 +181,9 @@ test('a rejected signature, the wrong network and a closed tab are all handled',
   const n = (await listed()).stats.artworks; clock += 3 * 60000;
   // too early: the mint is not yet buried under the confirmations the server asks for
   const early = chain.head; chain.head = Number(BigInt(chain.logs.at(-1).blockNumber)); clearInterval(blocks);
-  const first = JSON.parse((await handle({ method: 'GET', query: { op: 'reconcile' }, headers: { authorization: 'Bearer cron' }, ip: 'cron' }, deps)).body);
+  const first = JSON.parse((await handle({ method: 'GET', query: { op: 'reconcile' }, headers: { authorization: 'Bearer cron-secret-0123' }, ip: 'cron' }, deps)).body);
   assert.equal(first.registered, 0, 'an unconfirmed mint is not listed'); assert.equal((await listed()).stats.artworks, n);
   chain.head = Math.max(early, chain.head) + 5; clock += 3 * 60000;
-  const out = JSON.parse((await handle({ method: 'GET', query: { op: 'reconcile' }, headers: { authorization: 'Bearer cron' }, ip: 'cron' }, deps)).body);
+  const out = JSON.parse((await handle({ method: 'GET', query: { op: 'reconcile' }, headers: { authorization: 'Bearer cron-secret-0123' }, ip: 'cron' }, deps)).body);
   assert.ok(out.registered >= 1, JSON.stringify(out)); const l = await listed(); assert.equal(l.stats.artworks, n + 1); assert.ok(l.items.some(i => i.title === 'Closed tab' && i.via === 'session'));
 });
